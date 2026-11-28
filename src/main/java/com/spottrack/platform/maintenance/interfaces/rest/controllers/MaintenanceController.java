@@ -114,7 +114,7 @@ public class MaintenanceController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Maintenance request created",
                     content = @Content(schema = @Schema(implementation = MaintenanceResource.class))),
-            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceFailure"),
+            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceBadRequest"),
             @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
             @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
             @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")
@@ -149,10 +149,12 @@ public class MaintenanceController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Ticket created",
                     content = @Content(schema = @Schema(implementation = TechnicalTicketResource.class))),
-            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceFailure"),
+            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceBadRequest"),
             @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
             @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
-            @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")
+            @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound"),
+            @ApiResponse(responseCode = "409", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceConflict"),
+            @ApiResponse(responseCode = "500", ref = OpenApiConfiguration.RESPONSES_REF + "InternalServerError")
     })
     @PostMapping("/tickets")
     @PreAuthorize("hasRole('ADMIN')")
@@ -328,10 +330,11 @@ public class MaintenanceController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Technician created",
                     content = @Content(schema = @Schema(implementation = TechnicianResource.class))),
-            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceFailure"),
+            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceBadRequest"),
             @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
             @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
-            @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")
+            @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound"),
+            @ApiResponse(responseCode = "500", ref = OpenApiConfiguration.RESPONSES_REF + "InternalServerError")
     })
     @PostMapping("/technicians")
     @PreAuthorize("hasRole('ADMIN')")
@@ -474,7 +477,7 @@ public class MaintenanceController {
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Completion log registered",
                     content = @Content(schema = @Schema(implementation = MaintenanceLogResource.class))),
-            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceFailure"),
+            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceBadRequest"),
             @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
             @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
             @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")
@@ -629,7 +632,7 @@ public class MaintenanceController {
     )
     @ApiResponses({
             @ApiResponse(responseCode = "201", description = "Recommendation recorded", content = @Content),
-            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceFailure"),
+            @ApiResponse(responseCode = "400", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceBadRequest"),
             @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
             @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
             @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")

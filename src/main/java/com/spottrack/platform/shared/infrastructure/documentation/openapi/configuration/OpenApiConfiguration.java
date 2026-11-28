@@ -143,8 +143,9 @@ public class OpenApiConfiguration {
                                 "FORBIDDEN", "Access denied to Maintenance",
                                 "ticketId:5f1c2b9e-8a7d-4c3b-9e21-0d6f4a7b8c90")))));
         responses.put("MaintenanceNotFound", new ApiResponse()
-                .description("The referenced ticket, maintenance request, job or equipment does not exist "
-                        + "(empty body), or the caller's own account could not be resolved (ErrorResource).")
+                .description("The referenced ticket, maintenance request, job, technician or equipment does not "
+                        + "exist, or the caller's own account could not be resolved. Returns an ErrorResource, "
+                        + "except when the ownership check rejects the request before the command runs (empty body).")
                 .content(new Content().addMediaType(JSON, new MediaType()
                         .schema(new Schema<>().$ref(ERROR_RESOURCE_REF))
                         .addExamples("resourceMissing", example("Resource rejected by the command service",
@@ -152,22 +153,20 @@ public class OpenApiConfiguration {
                                 "TechnicalTicket not found: 5f1c2b9e-8a7d-4c3b-9e21-0d6f4a7b8c90", null))
                         .addExamples("callerMissing", example("Caller account not found",
                                 "ADMIN_NOT_FOUND", "Admin not found: admin@spottrack.com", null)))));
-        responses.put("MaintenanceFailure", new ApiResponse()
-                .description("Invalid payload, or the operation failed in the application layer. These "
-                        + "Maintenance endpoints return every application failure (validation, not found, "
-                        + "conflict, unexpected) as 400; read `code` to tell them apart. "
-                        + "`details` may be null.")
+        responses.put("MaintenanceBadRequest", new ApiResponse()
+                .description("Malformed payload, or a field rejected by the Maintenance domain.")
                 .content(new Content().addMediaType(JSON, new MediaType()
                         .schema(new Schema<>().$ref(ERROR_RESOURCE_REF))
                         .addExamples("validation", example("Invalid field",
                                 "VALIDATION_ERROR", "Validation failed: TechnicalTicket",
                                 "priority must not be null"))
-                        .addExamples("notFound", example("Referenced resource missing",
-                                "MAINTENANCE_NOT_FOUND",
-                                "Maintenance not found: 3a9d6e10-2b4c-4f8e-a1d7-6c5b9e0f1a23", null))
-                        .addExamples("conflict", example("Ticket already exists",
-                                "TECHNICALTICKET_CONFLICT", "Conflict with TechnicalTicket",
-                                "a ticket already exists for maintenance 3a9d6e10-2b4c-4f8e-a1d7-6c5b9e0f1a23")))));
+                        .addExamples("malformed", example("Unreadable body",
+                                "VALIDATION_ERROR", "Validation failed: request-body",
+                                "Request body is malformed or contains an invalid value")))));
+        responses.put("MaintenanceConflict", errorResponse(
+                "A technical ticket already exists for the maintenance request",
+                "TECHNICALTICKET_CONFLICT", "Conflict with TechnicalTicket",
+                "a ticket already exists for maintenance 3a9d6e10-2b4c-4f8e-a1d7-6c5b9e0f1a23"));
         responses.put("InternalServerError", errorResponse(
                 "Unexpected server error",
                 "UNEXPECTED_ERROR", "Unexpected error in global-exception-handler", "An unexpected error occurred"));
