@@ -137,7 +137,7 @@ public class MaintenanceController {
                     ResponseEntity.status(HttpStatus.CREATED)
                             .body(MaintenanceResourceFromEntityAssembler.toResourceFromEntity(s.value()));
             case Result.Failure<Maintenance, ApplicationError> f ->
-                    ResponseEntity.badRequest().body(f.error());
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 
@@ -172,7 +172,7 @@ public class MaintenanceController {
                     ResponseEntity.status(HttpStatus.CREATED)
                             .body(TechnicalTicketResourceFromEntityAssembler.toResourceFromEntity(s.value()));
             case Result.Failure<TechnicalTicket, ApplicationError> f ->
-                    ResponseEntity.badRequest().body(f.error());
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 
@@ -349,7 +349,7 @@ public class MaintenanceController {
                     ResponseEntity.status(HttpStatus.CREATED)
                             .body(TechnicianResourceFromEntityAssembler.toResourceFromEntity(s.value()));
             case Result.Failure<Technician, ApplicationError> f ->
-                    ResponseEntity.badRequest().body(f.error());
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 
@@ -497,7 +497,7 @@ public class MaintenanceController {
                     ResponseEntity.status(HttpStatus.CREATED)
                             .body(MaintenanceLogResourceFromEntityAssembler.toResourceFromEntity(s.value()));
             case Result.Failure<MaintenanceLog, ApplicationError> f ->
-                    ResponseEntity.badRequest().body(f.error());
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 
@@ -652,7 +652,7 @@ public class MaintenanceController {
             case Result.Success<String, ApplicationError> s ->
                     ResponseEntity.status(HttpStatus.CREATED).build();
             case Result.Failure<String, ApplicationError> f ->
-                    ResponseEntity.badRequest().body(f.error());
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 
