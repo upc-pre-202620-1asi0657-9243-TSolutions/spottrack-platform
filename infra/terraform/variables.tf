@@ -20,10 +20,21 @@ variable "zone" {
   default = "us-central1-a"
 }
 
-# Backend VM runs the API, MySQL and Caddy together.
+# Backend VM runs the API and Caddy.
 variable "backend_machine_type" {
   type    = string
   default = "e2-medium"
+}
+
+# Database VM runs only MySQL. e2-small (2 GB) is the smallest size MySQL 8.4 runs well on.
+variable "db_machine_type" {
+  type    = string
+  default = "e2-small"
+}
+
+variable "db_disk_size_gb" {
+  type    = number
+  default = 10
 }
 
 variable "data_disk_size_gb" {

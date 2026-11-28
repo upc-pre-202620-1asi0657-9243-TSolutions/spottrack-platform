@@ -7,6 +7,15 @@ output "backend_vm" {
   value = google_compute_instance.backend.name
 }
 
+output "database_vm" {
+  value = google_compute_instance.database.name
+}
+
+output "database_internal_ip" {
+  description = "Backend connects to MySQL here (DATABASE_URL)."
+  value       = google_compute_address.database_internal.address
+}
+
 output "mqtt_lb_endpoint" {
   description = "Point the emulator here."
   value       = "ssl://${google_compute_address.mqtt.address}:${local.mqtt_tls_port}"

@@ -1,6 +1,7 @@
-# One VM per env runs three containers on a shared Docker network:
-#   caddy (HTTPS :443) -> spottrack (API :8080) -> mysql (:3306)
-# MySQL data and Caddy certs live on a separate disk, so they survive VM rebuilds.
+# One VM per env runs two containers on a shared Docker network:
+#   caddy (HTTPS :443) -> spottrack (API :8080)
+# The API reaches MySQL on the database VM (database.tf) by its internal IP.
+# Caddy certs live on a separate disk, so they survive VM rebuilds.
 # Terraform builds the box; GitHub Actions ships the app (see scripts/deploy.sh).
 
 resource "google_service_account" "backend" {
@@ -37,7 +38,7 @@ locals {
   app_env = merge({
     SPRING_PROFILES_ACTIVE     = "prod"
     PORT                       = "8080"
-    DATABASE_URL               = "mysql"
+    DATABASE_URL               = google_compute_address.database_internal.address
     DATABASE_PORT              = "3306"
     DATABASE_NAME              = "spottrack"
     DATABASE_USER              = "spottrack"
@@ -116,12 +117,12 @@ resource "google_compute_firewall" "backend_web" {
   }
 }
 
-# SSH only through IAP (used by the deploy workflow), never from the open internet.
+# SSH only through IAP (used by the deploy workflow and for DB maintenance), never from the open internet.
 resource "google_compute_firewall" "backend_iap_ssh" {
   name          = "${local.name}-allow-iap-ssh"
   network       = "default"
   source_ranges = ["35.235.240.0/20"]
-  target_tags   = ["${local.name}-backend"]
+  target_tags   = ["${local.name}-backend", "${local.name}-db"]
 
   allow {
     protocol = "tcp"

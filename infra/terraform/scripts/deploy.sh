@@ -2,7 +2,7 @@
 # Idempotent deploy, run as root on the backend VM:
 #   - by startup.sh on every boot (deploys the app-image metadata)
 #   - by GitHub Actions with IMAGE=<new image>; it records app-image only on success
-# Keeps mysql and caddy running, replaces the app container. If the new one never gets
+# Keeps caddy running, replaces the app container. MySQL runs on the database VM. If the new one never gets
 # healthy, the previous container is brought back.
 set -euo pipefail
 
@@ -29,18 +29,6 @@ DATA=/mnt/data
 NET=spottrack
 
 docker network inspect "$NET" >/dev/null 2>&1 || docker network create "$NET"
-
-# MySQL: users and database are only created on the first start (empty data dir).
-if ! running mysql; then
-  docker rm -f mysql 2>/dev/null || true
-  docker run -d --name mysql --network "$NET" --restart=always \
-    -v "$DATA/mysql:/var/lib/mysql" \
-    -e MYSQL_ROOT_PASSWORD="$(secret mysql-root-password)" \
-    -e MYSQL_DATABASE=spottrack \
-    -e MYSQL_USER=spottrack \
-    -e MYSQL_PASSWORD="$(secret db-password)" \
-    mysql:8.4
-fi
 
 # Caddy: HTTPS with an automatic Let's Encrypt cert, proxies to the app.
 mkdir -p "$DATA/caddy"
