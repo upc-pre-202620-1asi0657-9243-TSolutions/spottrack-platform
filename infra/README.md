@@ -8,7 +8,8 @@ Two environments, one GCP project (`spottrack-507400`). Every resource name star
 | `main`    | prod | same workflow, after approval on `prod` env  |
 
 Each env has:
-- **Backend VM** (`spottrack-<env>-backend`): Caddy (HTTPS) → API → MySQL 8.4, all in Docker. MySQL is not exposed outside the VM; its data lives on the `spottrack-<env>-data` disk, so it survives VM rebuilds.
+- **Backend VM** (`spottrack-<env>-backend`): Caddy (HTTPS) → API, both in Docker. Caddy's certs live on the `spottrack-<env>-data` disk.
+- **Database VM** (`spottrack-<env>-db`): MySQL 8.4 in Docker, reached by the API at a fixed internal IP. Port 3306 is open only to the backend VM; data lives on the `spottrack-<env>-db-data` disk, so it survives VM rebuilds.
 - **3 Mosquitto brokers** + a TCP load balancer for the emulator. TLS only (port 8883), no anonymous clients (see [MQTT channel](#mqtt-channel)).
 - **Secrets** in Secret Manager (`spottrack-<env>-*`).
 
@@ -203,9 +204,30 @@ Run on a laptop with Docker; it exercises the real startup script and the Java a
 - [ ] `provision` with one broker unreachable: `BrokerProvisioningException`, and the account does not exist on the other two. Re-issuing: the old secret gets CONNACK `135` on all three. `revoke` with one broker down: the others are cleaned and the exception is raised at the end.
 - [ ] Static mode regression (`mqtt-auth-mode=static` fixture): a legacy sensor publishes only to its own topics.
 
+## Moving MySQL off the backend VM
+
+Envs created before `database.tf` ran MySQL on the backend VM (`/mnt/data/mysql`). To move one, in this order:
+
+```bash
+ENV=dev; Z=us-central1-a
+cd infra/terraform
+./tf.sh $ENV apply   # creates the DB VM (empty) and points app-env at it; the running app keeps the old DB
+
+# Stop writes, then copy the data across (MYSQL_ROOT_PASSWORD is already set inside each container).
+gcloud compute ssh spottrack-$ENV-backend --zone $Z --tunnel-through-iap -- 'sudo docker stop spottrack'
+gcloud compute ssh spottrack-$ENV-backend --zone $Z --tunnel-through-iap -- \
+  'sudo docker exec mysql sh -c "exec mysqldump -uroot -p\"\$MYSQL_ROOT_PASSWORD\" --single-transaction --routines --triggers spottrack"' > spottrack.sql
+gcloud compute ssh spottrack-$ENV-db --zone $Z --tunnel-through-iap -- \
+  'sudo docker exec -i mysql sh -c "exec mysql -uroot -p\"\$MYSQL_ROOT_PASSWORD\" spottrack"' < spottrack.sql
+```
+
+Then re-run the deploy workflow (or `sudo bash -c "$(curl -sf -H Metadata-Flavor:Google http://metadata.google.internal/computeMetadata/v1/instance/attributes/deploy-script)"` on the backend VM): the new container reads the new `DATABASE_URL`. Once the app works, remove the old container with `sudo docker rm -f mysql` on the backend VM. Its files stay in `/mnt/data/mysql` as a fallback until you delete them.
+
+If the backend VM reboots between the apply and the import, the app comes up against the empty DB VM; import and redeploy as above.
+
 ## Notes
 
-- DB shell: SSH into the backend VM (see above), then `sudo docker exec -it mysql mysql -u spottrack -p spottrack` (password: `gcloud secrets versions access latest --secret spottrack-dev-db-password`).
-- `./tf.sh dev destroy` deletes the data disk, and the database with it. There are no automatic backups: dump it first if you need the data.
+- DB shell: `gcloud compute ssh spottrack-dev-db --zone us-central1-a --tunnel-through-iap`, then `sudo docker exec -it mysql mysql -u spottrack -p spottrack` (password: `gcloud secrets versions access latest --secret spottrack-dev-db-password`).
+- `./tf.sh dev destroy` deletes the `db-data` disk, and the database with it. There are no automatic backups: dump it first if you need the data.
 - The backend talks to the brokers by internal IP (same VPC). The emulator uses the `mqtt_lb_endpoint` output.
 - Point the frontend's API base URL at the env's `api_url`. If the frontend moves to a new host, add it to `allowedOriginPatterns` in `WebConfig.java`.

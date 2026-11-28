@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs on every boot of the backend VM: install Docker, mount the data disk,
-# then run the deploy script (which starts mysql, caddy and the app).
+# then run the deploy script (which starts caddy and the app).
 set -euo pipefail
 
 if ! command -v docker >/dev/null; then
