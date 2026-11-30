@@ -11,6 +11,7 @@ Each env has:
 - **Backend VM** (`spottrack-<env>-backend`): Caddy (HTTPS) → API, both in Docker. Caddy's certs live on the `spottrack-<env>-data` disk.
 - **Database VM** (`spottrack-<env>-db`): MySQL 8.4 in Docker, reached by the API at a fixed internal IP. Port 3306 is open only to the backend VM; data lives on the `spottrack-<env>-db-data` disk, so it survives VM rebuilds.
 - **3 Mosquitto brokers** + a TCP load balancer for the emulator. TLS only (port 8883), no anonymous clients (see [MQTT channel](#mqtt-channel)).
+- **Cloud NAT** (`spottrack-<env>-nat`): the brokers and the DB VM have no public IP and reach the internet through it. The project allows only 4 in-use external IPs per region; with the NAT an env uses 3 (backend, MQTT balancer, NAT). Reach a broker through the balancer or over IAP, not by its own IP.
 - **Secrets** in Secret Manager (`spottrack-<env>-*`).
 
 Terraform builds the infra. GitHub Actions ships the app. They don't overlap.

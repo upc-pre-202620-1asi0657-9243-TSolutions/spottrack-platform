@@ -59,9 +59,8 @@ resource "google_compute_instance" "database" {
   network_interface {
     subnetwork = "default"
     network_ip = google_compute_address.database_internal.address
-    # Ephemeral public IP only so the VM can pull mysql from Docker Hub; no firewall rule
-    # opens 3306 to the internet.
-    access_config {}
+    # No public IP: outbound traffic (apt, Docker Hub, Secret Manager) goes through
+    # Cloud NAT (network.tf).
   }
 
   service_account {
@@ -78,6 +77,7 @@ resource "google_compute_instance" "database" {
   depends_on = [
     google_secret_manager_secret_iam_member.database,
     google_secret_manager_secret_version.generated,
+    google_compute_router_nat.main,
   ]
 }
 
