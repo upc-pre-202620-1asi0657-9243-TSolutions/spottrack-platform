@@ -26,8 +26,7 @@ resource "google_compute_instance" "broker" {
   network_interface {
     subnetwork = "default"
     network_ip = google_compute_address.broker_internal[count.index].address
-    # Public IP so the VM can pull eclipse-mosquitto from Docker Hub.
-    access_config {}
+    # No public IP: outbound traffic (Docker Hub, Secret Manager) goes through Cloud NAT (network.tf).
   }
 
   # Reads the broker secrets (passwords, TLS key) from Secret Manager on boot.
@@ -57,6 +56,7 @@ resource "google_compute_instance" "broker" {
   depends_on = [
     google_secret_manager_secret_iam_member.broker,
     google_secret_manager_secret_version.mqtt_broker,
+    google_compute_router_nat.main,
   ]
 }
 
