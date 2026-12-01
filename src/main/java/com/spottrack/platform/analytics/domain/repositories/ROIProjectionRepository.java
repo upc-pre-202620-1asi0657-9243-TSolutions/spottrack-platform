@@ -10,4 +10,5 @@ public interface ROIProjectionRepository {
     Optional<ROIProjection> findByRoiProjectionId(ROIProjectionId roiProjectionId);
     Optional<ROIProjection> findById(Long id);
     List<ROIProjection> findAll();
+    List<ROIProjection> findByEquipmentId(String equipmentId);
 }

@@ -10,10 +10,13 @@ import com.spottrack.platform.analytics.domain.model.commands.RequestDowntimeCos
 import com.spottrack.platform.analytics.domain.model.commands.RequestEarningsCommand;
 import com.spottrack.platform.analytics.domain.model.commands.RequestRoiCommand;
 import com.spottrack.platform.analytics.domain.model.queries.GetAllROIProjectionsQuery;
+import com.spottrack.platform.analytics.domain.model.queries.GetROIProjectionsByEquipmentIdQuery;
 import com.spottrack.platform.analytics.interfaces.rest.resources.ROIProjectionResource;
 import com.spottrack.platform.analytics.interfaces.rest.transform.ROIProjectionResourceFromEntityAssembler;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -21,33 +24,54 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Map;
 
 @RestController
 @RequestMapping(value = "/api/v1/roi-projections", produces = MediaType.APPLICATION_JSON_VALUE)
 public class ROIProjectionsController {
     private final ROIProjectionCommandService roiProjectionCommandService;
     private final ROIProjectionQueryService roiProjectionQueryService;
+    private final double lowDemandThresholdHours;
 
     public ROIProjectionsController(ROIProjectionCommandService roiProjectionCommandService,
                                      ROIProjectionQueryService roiProjectionQueryService) {
+        this(roiProjectionCommandService, roiProjectionQueryService, 130.0);
+    }
+
+    @Autowired
+    public ROIProjectionsController(ROIProjectionCommandService roiProjectionCommandService,
+                                     ROIProjectionQueryService roiProjectionQueryService,
+                                     @Value("${spottrack.analytics.low-demand-threshold-hours:130}") double lowDemandThresholdHours) {
         this.roiProjectionCommandService = roiProjectionCommandService;
         this.roiProjectionQueryService = roiProjectionQueryService;
+        this.lowDemandThresholdHours = lowDemandThresholdHours;
     }
 
     @PostMapping
     @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<ROIProjectionResource> createROI(@RequestBody RequestRoiCommand command) {
         var roi = roiProjectionCommandService.handle(command);
-        return roi.map(value -> new ResponseEntity<>(ROIProjectionResourceFromEntityAssembler.toResourceFromEntity(value), HttpStatus.CREATED))
+        return roi.map(value -> new ResponseEntity<>(
+                ROIProjectionResourceFromEntityAssembler.toResourceFromEntity(value, lowDemandThresholdHours),
+                HttpStatus.CREATED))
                 .orElseGet(() -> ResponseEntity.badRequest().build());
     }
 
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
-    public List<ROIProjectionResource> getAllROIProjections() {
-        return roiProjectionQueryService.handle(new GetAllROIProjectionsQuery()).stream()
-                .map(ROIProjectionResourceFromEntityAssembler::toResourceFromEntity)
+    public List<ROIProjectionResource> getAllROIProjections(@RequestParam(required = false) String equipmentId) {
+        var projections = (equipmentId != null && !equipmentId.isBlank())
+                ? roiProjectionQueryService.handle(new GetROIProjectionsByEquipmentIdQuery(equipmentId))
+                : roiProjectionQueryService.handle(new GetAllROIProjectionsQuery());
+        return projections.stream()
+                .map(value -> ROIProjectionResourceFromEntityAssembler.toResourceFromEntity(value, lowDemandThresholdHours))
                 .toList();
+    }
+
+    @GetMapping("/thresholds")
+    @PreAuthorize("hasRole('ADMIN')")
+    public Map<String, Double> getThresholds() {
+        return Map.of("lowDemandThresholdHours", lowDemandThresholdHours);
     }
 
     @PatchMapping("/{id}/downtime-cost")
@@ -83,7 +107,8 @@ public class ROIProjectionsController {
     private ResponseEntity<?> toResponseEntity(Result<ROIProjection, ApplicationError> result) {
         return switch (result) {
             case Result.Success<ROIProjection, ApplicationError> s ->
-                    ResponseEntity.ok(ROIProjectionResourceFromEntityAssembler.toResourceFromEntity(s.value()));
+                    ResponseEntity.ok(ROIProjectionResourceFromEntityAssembler.toResourceFromEntity(
+                            s.value(), lowDemandThresholdHours));
             case Result.Failure<ROIProjection, ApplicationError> f ->
                     ResponseEntity.status(HttpStatus.NOT_FOUND).body(f.error());
         };

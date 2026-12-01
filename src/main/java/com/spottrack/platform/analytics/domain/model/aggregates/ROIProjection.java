@@ -19,6 +19,12 @@ public class ROIProjection extends AbstractDomainAggregateRoot<ROIProjection> {
     private Double roiIndex;
     private String demandStatus;
 
+    private String equipmentId;
+    private String gymId;
+    private Double estimatedCost;
+    private Double paybackMonths;
+    private Double lowDemandThresholdHours;
+
     public ROIProjection() {
     }
 
@@ -32,12 +38,25 @@ public class ROIProjection extends AbstractDomainAggregateRoot<ROIProjection> {
 
     public ROIProjection(Long id, ROIProjectionId roiProjectionId, Double requestedDowntimeCost,
                           Double requestedEarnings, Double roiIndex, String demandStatus) {
+        this(id, roiProjectionId, requestedDowntimeCost, requestedEarnings, roiIndex, demandStatus,
+                null, null, null, null, null);
+    }
+
+    public ROIProjection(Long id, ROIProjectionId roiProjectionId, Double requestedDowntimeCost,
+                          Double requestedEarnings, Double roiIndex, String demandStatus,
+                          String equipmentId, String gymId, Double estimatedCost,
+                          Double paybackMonths, Double lowDemandThresholdHours) {
         this.id = id;
         this.roiProjectionId = roiProjectionId;
         this.requestedDowntimeCost = requestedDowntimeCost;
         this.requestedEarnings = requestedEarnings;
         this.roiIndex = roiIndex;
         this.demandStatus = demandStatus;
+        this.equipmentId = equipmentId;
+        this.gymId = gymId;
+        this.estimatedCost = estimatedCost;
+        this.paybackMonths = paybackMonths;
+        this.lowDemandThresholdHours = lowDemandThresholdHours;
     }
 
     public void updateDowntimeCost(Double cost) {
@@ -55,9 +74,30 @@ public class ROIProjection extends AbstractDomainAggregateRoot<ROIProjection> {
         this.registerDomainEvent(new ROIProjectionGeneratedEvent(this.roiProjectionId, roiIndex));
     }
 
+    public void configureInvestmentMetrics(String equipmentId, String gymId, Double estimatedCost,
+                                         Double monthlyEarnings, Double paybackMonths, Double thresholdHours) {
+        this.equipmentId = equipmentId;
+        this.gymId = gymId;
+        this.estimatedCost = estimatedCost;
+        if (monthlyEarnings != null) {
+            this.requestedEarnings = monthlyEarnings;
+        }
+        this.paybackMonths = paybackMonths;
+        this.lowDemandThresholdHours = thresholdHours;
+    }
+
     public void markAsLowDemand(String slotInfo) {
         this.demandStatus = "LOW";
         this.registerDomainEvent(new LowDemandSlotDetectedEvent(this.roiProjectionId, slotInfo));
+    }
+
+    public void evaluateLowDemand(Double usageHours, Double thresholdHours, String slotInfo) {
+        this.lowDemandThresholdHours = thresholdHours;
+        if (usageHours == null || thresholdHours == null || usageHours < thresholdHours) {
+            markAsLowDemand(slotInfo);
+        } else {
+            this.demandStatus = "NORMAL";
+        }
     }
 
     public void markAsHighDemand(String slotInfo) {

@@ -12,6 +12,8 @@ import com.spottrack.platform.analytics.domain.model.valueobjects.ROIProjectionI
 import com.spottrack.platform.analytics.domain.repositories.ROIProjectionRepository;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import java.util.Optional;
 import java.util.concurrent.ThreadLocalRandom;
@@ -21,18 +23,51 @@ public class ROIProjectionCommandServiceImpl implements ROIProjectionCommandServ
 
     /** Same placeholder rate used by ActivityReport — no real business rule defined yet. */
     private static final double DOWNTIME_COST_PER_MINUTE = 2.0;
+    private static final int PROJECTION_HORIZON_MONTHS = 8;
 
     private final ROIProjectionRepository roiProjectionRepository;
+    private final double lowDemandThresholdHours;
 
     public ROIProjectionCommandServiceImpl(ROIProjectionRepository roiProjectionRepository) {
-        this.roiProjectionRepository = roiProjectionRepository;
+        this(roiProjectionRepository, 130.0);
     }
 
+    @Autowired
+    public ROIProjectionCommandServiceImpl(ROIProjectionRepository roiProjectionRepository,
+                                           @Value("${spottrack.analytics.low-demand-threshold-hours:130}") double lowDemandThresholdHours) {
+        this.roiProjectionRepository = roiProjectionRepository;
+        this.lowDemandThresholdHours = lowDemandThresholdHours;
+    }
+
+    @Override
     public Optional<ROIProjection> handle(RequestRoiCommand command) {
         var roiProjectionId = new ROIProjectionId(
             ThreadLocalRandom.current().nextLong(1, Long.MAX_VALUE));
         var roiProjection = new ROIProjection(roiProjectionId);
-        roiProjection.generateROIProjection(command.expectedRoiPercentage());
+
+        double monthlyEarnings = (command.unmetDemand() != null && command.revenuePerUser() != null)
+                ? round2(command.unmetDemand() * command.revenuePerUser())
+                : 0.0;
+        Double paybackMonths = (command.machineCost() != null && command.machineCost() > 0 && monthlyEarnings > 0)
+                ? round2(command.machineCost() / monthlyEarnings)
+                : null;
+        double roiIndex;
+        if (command.expectedRoiPercentage() != null) {
+            roiIndex = command.expectedRoiPercentage();
+        } else if (command.machineCost() != null && command.machineCost() > 0) {
+            roiIndex = round2(((monthlyEarnings * PROJECTION_HORIZON_MONTHS - command.machineCost()) / command.machineCost()) * 100.0);
+        } else {
+            roiIndex = 0.0;
+        }
+
+        roiProjection.configureInvestmentMetrics(
+                command.equipmentId(),
+                command.gymId(),
+                command.machineCost(),
+                command.unmetDemand() != null && command.revenuePerUser() != null ? monthlyEarnings : null,
+                paybackMonths,
+                lowDemandThresholdHours);
+        roiProjection.generateROIProjection(roiIndex);
         this.roiProjectionRepository.save(roiProjection);
         return Optional.of(roiProjection);
     }
@@ -51,7 +86,8 @@ public class ROIProjectionCommandServiceImpl implements ROIProjectionCommandServ
     @Override
     public Result<ROIProjection, ApplicationError> handle(Long roiProjectionId, DetectLowDemandSlotCommand command) {
         return withExisting(roiProjectionId, roi ->
-                roi.markAsLowDemand(command.timeSlot() + " (" + command.estimatedUsers() + " estimated users)"));
+                roi.evaluateLowDemand(command.usageHours(), lowDemandThresholdHours,
+                        command.timeSlot() + " (" + command.estimatedUsers() + " estimated users)"));
     }
 
     @Override
@@ -74,5 +110,9 @@ public class ROIProjectionCommandServiceImpl implements ROIProjectionCommandServ
         var roiProjection = found.get();
         mutate.accept(roiProjection);
         return Result.success(roiProjectionRepository.save(roiProjection));
+    }
+
+    private static double round2(double value) {
+        return Math.round(value * 100.0) / 100.0;
     }
 }
