@@ -34,6 +34,8 @@ import com.spottrack.platform.iam.domain.model.valueobjects.Roles;
 import com.spottrack.platform.iam.domain.repositories.RoleRepository;
 import com.spottrack.platform.iam.domain.repositories.UserRepository;
 import com.spottrack.platform.maintenance.application.commandServices.MaintenanceCommandService;
+import com.spottrack.platform.maintenance.application.commandServices.SparePartCommandService;
+import com.spottrack.platform.maintenance.domain.model.commands.CreateSparePart;
 import com.spottrack.platform.maintenance.domain.model.commands.AssignTechnicalTicket;
 import com.spottrack.platform.maintenance.domain.model.commands.CompleteMaintenance;
 import com.spottrack.platform.maintenance.domain.model.commands.CreateTechnician;
@@ -107,6 +109,8 @@ public class RealisticDataSeeder {
 
     private static final long RANDOM_SEED = 20261024L;
     private static final int SIM_DAYS = 90;
+    private static final int MINIMUM_WEEKS_OF_CONSUMPTION = 2;
+    private static final int STOCK_WEEKS_OF_CONSUMPTION = 6;
     /** Opening hours 06:00-22:00. */
     private static final int OPEN_MINUTES_PER_DAY = 16 * 60;
     private static final int PREVENTIVE_DOWNTIME_MINUTES = 120;
@@ -217,6 +221,7 @@ public class RealisticDataSeeder {
     private record MaintenanceEvent(TicketType type, int day, String description, double laborCost,
                                     int partQuantity, double partUnitPrice, boolean open, boolean assigned) {}
 
+    private final SparePartCommandService sparePartCommandService;
     private final RoleCommandService roleCommandService;
     private final UserCommandService userCommandService;
     private final UserRepository userRepository;
@@ -249,7 +254,9 @@ public class RealisticDataSeeder {
                                ActivityReportRepository activityReportRepository,
                                ROIProjectionCommandService roiProjectionCommandService,
                                ApplicationEventPublisher eventPublisher,
-                               com.spottrack.platform.shared.application.time.GymClock gymClock) {
+                               com.spottrack.platform.shared.application.time.GymClock gymClock,
+                               SparePartCommandService sparePartCommandService) {
+        this.sparePartCommandService = sparePartCommandService;
         this.roleCommandService = roleCommandService;
         this.userCommandService = userCommandService;
         this.userRepository = userRepository;
@@ -282,7 +289,8 @@ public class RealisticDataSeeder {
         roleCommandService.handle(new SeedRolesCommand());
         var adminUserId = createAdmin();
         activatePlatinumMembership(adminUserId);
-        var zoneIds = createGymBranchesAndZones(adminUserId);
+        var layout = createGymBranchesAndZones(adminUserId);
+        var zoneIds = layout.zoneIds();
         var technicianIds = createTechnicians();
 
         int sessions = 0;
@@ -293,6 +301,7 @@ public class RealisticDataSeeder {
             persistReportAdjustments(equipment);
         }
         persistRoiProjections(fleet);
+        seedSpareParts(fleet, layout, adminUserId);
         writeGroundTruth(fleet);
 
         log.info("[RealisticDataSeeder] Done: {} equipment, {} sessions, {} maintenance tickets in {}s. Login: {} / {}",
@@ -432,19 +441,23 @@ public class RealisticDataSeeder {
     }
 
     /** Returns zone ids keyed by "branchCode/zoneName". */
-    private Map<String, String> createGymBranchesAndZones(Long adminUserId) {
+    private record GymLayout(String gymId, Map<String, String> branchIds, Map<String, String> zoneIds) {}
+
+    private GymLayout createGymBranchesAndZones(Long adminUserId) {
         var gym = require(gymCommandService.handle(new CreateGym(GYM_NAME, adminUserId)), "gym creation");
         var zoneIds = new LinkedHashMap<String, String>();
+        var branchIds = new LinkedHashMap<String, String>();
         for (var branch : BRANCHES) {
             var created = require(gymCommandService.handle(new AddBranchCommand(gym.getId().uuid(), branch.name(), branch.address())),
                     "branch " + branch.name());
+            branchIds.put(branch.code(), created.getId().uuid());
             for (var zone : ZONES) {
                 var createdZone = require(gymCommandService.handle(new AddZoneCommand(
                         zone, ZONE_CAPACITY.get(zone), new BranchId(created.getId().uuid()))), "zone " + zone);
                 zoneIds.put(branch.code() + "/" + zone, createdZone.getId().uuid());
             }
         }
-        return zoneIds;
+        return new GymLayout(gym.getId().uuid(), branchIds, zoneIds);
     }
 
     private List<String> createTechnicians() {
@@ -511,6 +524,33 @@ public class RealisticDataSeeder {
                     BigDecimal.valueOf(event.laborCost()).setScale(2, RoundingMode.HALF_UP))), "maintenance completion");
             require(maintenanceCommandService.handle(new CompleteMaintenance(ticket.getTicketId())), "ticket resolution");
         }
+    }
+
+    /**
+     * One stock line per (branch, part), sized from what the simulation consumed there in the {@value #SIM_DAYS}
+     * days: the minimum covers {@value #MINIMUM_WEEKS_OF_CONSUMPTION} weeks of consumption (an assumed supplier lead
+     * time, only for this seed data) and the stock {@value #STOCK_WEEKS_OF_CONSUMPTION} weeks.
+     */
+    private void seedSpareParts(List<SimEquipment> fleet, GymLayout layout, Long adminUserId) {
+        var consumed = new LinkedHashMap<String, Map<String, Integer>>();
+        for (var e : fleet) {
+            var parts = consumed.computeIfAbsent(e.branch.code(), k -> new LinkedHashMap<>());
+            parts.merge(e.model.partName(), 0, Integer::sum);
+            for (var event : e.events) {
+                if (event.type() == TicketType.CORRECTIVE && !event.open()) {
+                    parts.merge(e.model.partName(), event.partQuantity(), Integer::sum);
+                }
+            }
+        }
+        consumed.forEach((branchCode, parts) -> parts.forEach((partName, quantity) -> {
+            double perWeek = quantity * 7.0 / SIM_DAYS;
+            int minimum = Math.max(1, (int) Math.ceil(perWeek * MINIMUM_WEEKS_OF_CONSUMPTION));
+            int stock = minimum + Math.max(1, (int) Math.ceil(perWeek * (STOCK_WEEKS_OF_CONSUMPTION - MINIMUM_WEEKS_OF_CONSUMPTION)));
+            log.info("[RealisticDataSeeder] SPARE-PART-MEASURE branch={} part={} consumed{}d={} perWeek={} minimum={} stock={}",
+                    branchCode, partName, SIM_DAYS, quantity, round2(perWeek), minimum, stock);
+            require(sparePartCommandService.handle(new CreateSparePart(layout.gymId(), layout.branchIds().get(branchCode),
+                    partName, stock, minimum, adminUserId)), "spare part " + partName);
+        }));
     }
 
     /** Usage accumulates through the events; downtime and the 30-vs-30-day trend are set on the same report. */
