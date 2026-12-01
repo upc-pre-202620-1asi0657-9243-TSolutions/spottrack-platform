@@ -2,6 +2,7 @@ package com.spottrack.platform.maintenance.infrastructure.persistence.jpa.adapte
 
 import com.spottrack.platform.maintenance.domain.model.aggregates.TechnicalTicket;
 import com.spottrack.platform.maintenance.domain.model.valueobjects.TechnicalTicketId;
+import com.spottrack.platform.maintenance.domain.model.valueobjects.TicketStatus;
 import com.spottrack.platform.maintenance.domain.repositories.TechnicalTicketRepository;
 import com.spottrack.platform.maintenance.infrastructure.persistence.jpa.assemblers.TechnicalTicketPersistenceAssembler;
 import com.spottrack.platform.maintenance.infrastructure.persistence.jpa.repositories.TechnicalTicketJpaRepository;
@@ -32,6 +33,11 @@ public class TechnicalTicketRepositoryImpl implements TechnicalTicketRepository 
     public Optional<TechnicalTicket> findByMaintenanceId(String maintenanceId) {
         return jpaRepository.findByMaintenanceId(maintenanceId)
                 .map(TechnicalTicketPersistenceAssembler::toDomainFromPersistence);
+    }
+
+    @Override
+    public boolean hasOpenTicketForEquipment(String equipmentId) {
+        return jpaRepository.existsByEquipmentIdAndTicketStatusNot(equipmentId, TicketStatus.RESOLVED.name());
     }
 
     @Override

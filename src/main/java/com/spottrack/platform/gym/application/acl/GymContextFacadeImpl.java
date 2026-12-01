@@ -108,6 +108,15 @@ public class GymContextFacadeImpl implements GymContextFacade {
     }
 
     @Override
+    public Optional<String> resolveBranchIdForEquipment(String equipmentId) {
+        return equipmentQueryService.handle(new GetEquipmentById(new EquipmentId(equipmentId)))
+                .filter(eq -> eq.getZoneId() != null)
+                .flatMap(eq -> zonePersistenceRepository.findByZoneId(eq.getZoneId().uuid()))
+                .map(zone -> zone.getBranchId())
+                .filter(branchId -> branchId != null && !branchId.isBlank());
+    }
+
+    @Override
     public boolean isGymOwnedByAdmin(String gymId, Long adminUserId) {
         return gymQueryService.handle(new GetGymById(new GymId(gymId)))
                 .map(gym -> adminUserId.equals(gym.getAdminUserId()))

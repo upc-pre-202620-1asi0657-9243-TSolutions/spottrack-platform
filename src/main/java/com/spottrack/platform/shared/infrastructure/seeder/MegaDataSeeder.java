@@ -315,6 +315,7 @@ public class MegaDataSeeder {
     private final RoutineCommandService routineCommandService;
     private final RoutineSessionCommandService routineSessionCommandService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.spottrack.platform.shared.application.time.GymClock gymClock;
 
     public MegaDataSeeder(RoleCommandService roleCommandService,
                           UserCommandService userCommandService,
@@ -343,7 +344,8 @@ public class MegaDataSeeder {
                           ReservationCommandService reservationCommandService,
                           RoutineCommandService routineCommandService,
                           RoutineSessionCommandService routineSessionCommandService,
-                          ApplicationEventPublisher eventPublisher) {
+                          ApplicationEventPublisher eventPublisher,
+                          com.spottrack.platform.shared.application.time.GymClock gymClock) {
         this.roleCommandService = roleCommandService;
         this.userCommandService = userCommandService;
         this.userRepository = userRepository;
@@ -372,6 +374,7 @@ public class MegaDataSeeder {
         this.routineCommandService = routineCommandService;
         this.routineSessionCommandService = routineSessionCommandService;
         this.eventPublisher = eventPublisher;
+        this.gymClock = gymClock;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -541,10 +544,10 @@ public class MegaDataSeeder {
         for (int s = 0; s < sessions; s++) {
             long seconds = (long) Math.max(180, (meanMinutes + random.nextGaussian() * meanMinutes * 0.4) * 60);
             e.usageMinutes += seconds / 60.0;
-            var startedAt = UsageTimeline.start(UsageTimeline.recentDay(random, USAGE_HISTORY_DAYS), seconds, random);
+            var gymStart = UsageTimeline.start(UsageTimeline.recentDay(random, USAGE_HISTORY_DAYS, gymClock), seconds, random);
             eventPublisher.publishEvent(new SessionTimeCalculatedAnalyticsIntegrationEvent(
                     UUID.randomUUID().toString(), e.id, LocalTime.ofSecondOfDay(seconds),
-                    startedAt, startedAt.plusSeconds(seconds)));
+                    gymClock.toStorage(gymStart), gymClock.toStorage(gymStart.plusSeconds(seconds))));
         }
         stats.merge("usageSessions", sessions, Integer::sum);
     }

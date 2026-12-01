@@ -1,12 +1,16 @@
 package com.spottrack.platform.shared.infrastructure.seeder;
 
+import com.spottrack.platform.shared.application.time.GymClock;
+
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.Random;
 
 /**
  * Places seeded usage sessions on the clock the way a gym fills up: a morning
- * rush, a quiet midday and the after-work peak, all inside 06:00-22:00.
+ * rush, a quiet midday and the after-work peak, all inside 06:00-22:00 <b>of the gym's wall clock</b>
+ * ({@code spottrack.time-zone}). The seeders turn what {@link #start} returns into storage time
+ * with {@link GymClock#toStorage} before persisting it.
  */
 final class UsageTimeline {
 
@@ -20,12 +24,12 @@ final class UsageTimeline {
     private UsageTimeline() {
     }
 
-    /** A random day among the last {@code days}, today included. */
-    static LocalDate recentDay(Random random, int days) {
-        return LocalDate.now().minusDays(random.nextInt(days));
+    /** A random gym day among the last {@code days}, today included. */
+    static LocalDate recentDay(Random random, int days, GymClock gymClock) {
+        return gymClock.todayInGym().minusDays(random.nextInt(days));
     }
 
-    /** Start time on {@code day} for a session of the given length, ending by closing time. */
+    /** Start time (gym wall clock) on {@code day} for a session of the given length, ending by closing time. */
     static LocalDateTime start(LocalDate day, long durationSeconds, Random random) {
         double pick = random.nextDouble() * TOTAL_WEIGHT;
         int hour = OPENING_HOUR;

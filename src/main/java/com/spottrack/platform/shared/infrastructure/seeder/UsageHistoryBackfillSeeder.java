@@ -3,6 +3,7 @@ package com.spottrack.platform.shared.infrastructure.seeder;
 import com.spottrack.platform.analytics.domain.model.aggregates.UsageSession;
 import com.spottrack.platform.analytics.domain.repositories.ActivityReportRepository;
 import com.spottrack.platform.analytics.domain.repositories.UsageSessionRepository;
+import com.spottrack.platform.shared.application.time.GymClock;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.annotation.Profile;
@@ -32,11 +33,14 @@ public class UsageHistoryBackfillSeeder {
 
     private final ActivityReportRepository activityReportRepository;
     private final UsageSessionRepository usageSessionRepository;
+    private final GymClock gymClock;
 
     public UsageHistoryBackfillSeeder(ActivityReportRepository activityReportRepository,
-                                      UsageSessionRepository usageSessionRepository) {
+                                      UsageSessionRepository usageSessionRepository,
+                                      GymClock gymClock) {
         this.activityReportRepository = activityReportRepository;
         this.usageSessionRepository = usageSessionRepository;
+        this.gymClock = gymClock;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -55,8 +59,9 @@ public class UsageHistoryBackfillSeeder {
             while (remainingSeconds >= 60) {
                 long seconds = (long) Math.min(remainingSeconds,
                         Math.max(4 * 60, (MEAN_SESSION_MINUTES + random.nextGaussian() * MEAN_SESSION_MINUTES * 0.4) * 60));
-                var startedAt = UsageTimeline.start(UsageTimeline.recentDay(random, HISTORY_DAYS), seconds, random);
-                sessions.add(new UsageSession(null, equipmentId, startedAt, startedAt.plusSeconds(seconds)));
+                var gymStart = UsageTimeline.start(UsageTimeline.recentDay(random, HISTORY_DAYS, gymClock), seconds, random);
+                sessions.add(new UsageSession(null, equipmentId,
+                        gymClock.toStorage(gymStart), gymClock.toStorage(gymStart.plusSeconds(seconds))));
                 remainingSeconds -= seconds;
             }
             usageSessionRepository.saveAll(sessions);

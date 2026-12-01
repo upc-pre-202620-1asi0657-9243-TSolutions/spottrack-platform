@@ -12,6 +12,7 @@ import com.spottrack.platform.analytics.domain.repositories.UsageSessionReposito
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
@@ -19,7 +20,6 @@ import java.time.DayOfWeek;
 import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -40,17 +40,22 @@ import java.util.Map;
  *   <li>Inactive equipment = equipment with no minutes of use in the window (and in the one before it).</li>
  * </ul>
  * Decommissioned equipment is left out: it can't be used, so it would only dilute the rates.
+ * <p>Hours of the day and days of the week are those of the gym ({@code spottrack.time-zone}): persisted sessions
+ * (wall clocks of the storage zone) are read onto the gym's wall clock before they are bucketed, and the window
+ * is turned back into storage time to query them.</p>
  */
 @Service
 public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryService {
 
     private final UsageSessionRepository usageSessionRepository;
     private final GymContextFacade gymContextFacade;
+    private final GymClock gymClock;
     private final int openingHour;
     private final int closingHour;
 
     public UsageAnalyticsQueryServiceImpl(UsageSessionRepository usageSessionRepository,
                                           GymContextFacade gymContextFacade,
+                                          GymClock gymClock,
                                           @Value("${spottrack.analytics.opening-hour:6}") int openingHour,
                                           @Value("${spottrack.analytics.closing-hour:22}") int closingHour) {
         if (openingHour < 0 || closingHour > 24 || openingHour >= closingHour) {
@@ -58,6 +63,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         }
         this.usageSessionRepository = usageSessionRepository;
         this.gymContextFacade = gymContextFacade;
+        this.gymClock = gymClock;
         this.openingHour = openingHour;
         this.closingHour = closingHour;
     }
@@ -71,14 +77,17 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
                 .toList();
         var equipmentIds = equipment.stream().map(e -> e.equipmentId()).toList();
 
-        var now = LocalDateTime.now();
+        var now = gymClock.nowInGym();
         var from = query.from().atStartOfDay();
         var to = query.to().plusDays(1).atStartOfDay();
         var windowDays = ChronoUnit.DAYS.between(query.from(), query.to().plusDays(1));
         var previousFrom = from.minusDays(windowDays);
 
         // One query covers both the window and the one before it.
-        var sessions = usageSessionRepository.findOverlapping(equipmentIds, previousFrom, min(to, now));
+        var sessions = usageSessionRepository
+                .findOverlapping(equipmentIds, gymClock.toStorage(previousFrom), gymClock.toStorage(min(to, now))).stream()
+                .map(this::onGymClock)
+                .toList();
         var current = sessions.stream().filter(s -> s.getEndedAt().isAfter(from)).toList();
 
         var hourly = hourlyOccupancy(current, equipment.size(), from, min(to, now));
@@ -101,7 +110,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
                 hourlyOccupancyByDay(current, equipment.size(), from, min(to, now)));
     }
 
-    private static List<DailyUsage> dailyUsage(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to,
+    private List<DailyUsage> dailyUsage(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to,
                                                LocalDateTime previousFrom, LocalDateTime previousTo) {
         var current = minutesByDayOfWeek(sessions, from, to);
         var previous = minutesByDayOfWeek(sessions, previousFrom, previousTo);
@@ -113,7 +122,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
     }
 
     /** Minutes of use inside [from, to), split by the day of the week they happened on (index = DayOfWeek.ordinal). */
-    private static double[] minutesByDayOfWeek(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to) {
+    private double[] minutesByDayOfWeek(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to) {
         var minutes = new double[7];
         if (!to.isAfter(from)) return minutes;
         for (var session : sessions) {
@@ -128,12 +137,12 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
     }
 
     /** Equipment of the scope with no minutes of use inside [from, to); all of it when the window is empty. */
-    private static int inactiveCount(List<String> equipmentIds, List<UsageSession> sessions,
+    private int inactiveCount(List<String> equipmentIds, List<UsageSession> sessions,
                                      LocalDateTime from, LocalDateTime to) {
         if (!to.isAfter(from)) return equipmentIds.size();
         var used = new HashSet<String>();
         for (var session : sessions) {
-            if (session.minutesWithin(from, to) > 0) used.add(session.getEquipmentId());
+            if (overlapMinutes(session.getStartedAt(), session.getEndedAt(), from, to) > 0) used.add(session.getEquipmentId());
         }
         return (int) equipmentIds.stream().filter(id -> !used.contains(id)).count();
     }
@@ -143,7 +152,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         Map<String, Double> minutes = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         for (var session : sessions) {
-            var within = session.minutesWithin(from, to);
+            var within = overlapMinutes(session.getStartedAt(), session.getEndedAt(), from, to);
             if (within <= 0) continue;
             minutes.merge(session.getEquipmentId(), within, Double::sum);
             counts.merge(session.getEquipmentId(), 1, Integer::sum);
@@ -216,7 +225,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
     }
 
     /** Minutes of use inside [from, to), split by the hour of the day they happened in. */
-    private static double[] minutesByHourOfDay(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to) {
+    private double[] minutesByHourOfDay(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to) {
         var minutes = new double[24];
         for (var session : sessions) {
             var start = max(session.getStartedAt(), from);
@@ -244,16 +253,21 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         return day.atStartOfDay().plusHours(closingHour);
     }
 
-    private static double overlapMinutes(LocalDateTime aStart, LocalDateTime aEnd, LocalDateTime bStart, LocalDateTime bEnd) {
+    private double overlapMinutes(LocalDateTime aStart, LocalDateTime aEnd, LocalDateTime bStart, LocalDateTime bEnd) {
         var start = max(aStart, bStart);
         var end = min(aEnd, bEnd);
         return end.isAfter(start) ? elapsed(start, end).toSeconds() / 60.0 : 0;
     }
 
-    /** Elapsed time between two wall-clock readings, measured on the instant line of the system zone. */
-    private static Duration elapsed(LocalDateTime from, LocalDateTime to) {
-        var zone = ZoneId.systemDefault();
+    /** Elapsed time between two wall-clock readings of the gym, measured on the instant line of the gym zone. */
+    private Duration elapsed(LocalDateTime from, LocalDateTime to) {
+        var zone = gymClock.zone();
         return Duration.between(from.atZone(zone).toInstant(), to.atZone(zone).toInstant());
+    }
+
+    private UsageSession onGymClock(UsageSession session) {
+        return new UsageSession(session.getId(), session.getUsageSessionId(), session.getSessionTrackerId(),
+                session.getEquipmentId(), gymClock.toGym(session.getStartedAt()), gymClock.toGym(session.getEndedAt()));
     }
 
     private static double rate(double used, double capacity) {

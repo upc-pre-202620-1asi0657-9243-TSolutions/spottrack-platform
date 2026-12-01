@@ -232,6 +232,7 @@ public class RealisticDataSeeder {
     private final ActivityReportRepository activityReportRepository;
     private final ROIProjectionCommandService roiProjectionCommandService;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.spottrack.platform.shared.application.time.GymClock gymClock;
 
     public RealisticDataSeeder(RoleCommandService roleCommandService,
                                UserCommandService userCommandService,
@@ -247,7 +248,8 @@ public class RealisticDataSeeder {
                                ActivityReportCommandService activityReportCommandService,
                                ActivityReportRepository activityReportRepository,
                                ROIProjectionCommandService roiProjectionCommandService,
-                               ApplicationEventPublisher eventPublisher) {
+                               ApplicationEventPublisher eventPublisher,
+                               com.spottrack.platform.shared.application.time.GymClock gymClock) {
         this.roleCommandService = roleCommandService;
         this.userCommandService = userCommandService;
         this.userRepository = userRepository;
@@ -263,6 +265,7 @@ public class RealisticDataSeeder {
         this.activityReportRepository = activityReportRepository;
         this.roiProjectionCommandService = roiProjectionCommandService;
         this.eventPublisher = eventPublisher;
+        this.gymClock = gymClock;
     }
 
     @EventListener(ApplicationReadyEvent.class)
@@ -467,13 +470,13 @@ public class RealisticDataSeeder {
     /** Each session goes through the same integration event monitoring publishes when a session ends. */
     private int publishUsage(SimEquipment e) {
         var random = new Random(e.code.hashCode());
-        var startDate = LocalDate.now().minusDays(SIM_DAYS);
+        var startDate = gymClock.todayInGym().minusDays(SIM_DAYS);
         for (int i = 0; i < e.sessionSeconds.size(); i++) {
             long seconds = e.sessionSeconds.get(i).longValue();
-            var startedAt = UsageTimeline.start(startDate.plusDays(e.sessionDays.get(i)), seconds, random);
+            var gymStart = UsageTimeline.start(startDate.plusDays(e.sessionDays.get(i)), seconds, random);
             eventPublisher.publishEvent(new SessionTimeCalculatedAnalyticsIntegrationEvent(
                     UUID.randomUUID().toString(), e.equipmentId, LocalTime.ofSecondOfDay(seconds),
-                    startedAt, startedAt.plusSeconds(seconds)));
+                    gymClock.toStorage(gymStart), gymClock.toStorage(gymStart.plusSeconds(seconds))));
         }
         return e.sessionSeconds.size();
     }
