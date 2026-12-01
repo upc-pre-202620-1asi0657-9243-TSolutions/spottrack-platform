@@ -29,6 +29,7 @@ public class MqttBrokerPool {
     private static final long RECONNECT_INTERVAL_SECONDS = 10;
 
     private final List<String> brokerUrls;
+    private final String clientId;
     private final MqttConnectionSettings settings;
     private final Map<String, IMqttMessageListener> subscriptions = new ConcurrentHashMap<>();
     private final List<MqttBrokerConnection> connections = new ArrayList<>();
@@ -38,7 +39,13 @@ public class MqttBrokerPool {
         return thread;
     });
 
-    public MqttBrokerPool(List<String> brokerUrls, MqttConnectionSettings settings) {
+    /**
+     * @param clientId stable MQTT client id of this backend instance; the brokers keep its
+     *                 persistent session (and queued messages) under this id (QA-02)
+     */
+    public MqttBrokerPool(List<String> brokerUrls, String clientId, MqttConnectionSettings settings) {
+        if (clientId == null || clientId.isBlank()) throw new IllegalArgumentException("mqtt.client-id is required");
+        this.clientId = clientId.trim();
         this.settings = settings;
         this.brokerUrls = brokerUrls.stream().map(String::trim).filter(url -> !url.isEmpty()).distinct().toList();
     }
@@ -46,9 +53,9 @@ public class MqttBrokerPool {
     @PostConstruct
     void start() throws MqttException {
         for (var url : brokerUrls) {
-            connections.add(new MqttBrokerConnection(url, subscriptions, settings));
+            connections.add(new MqttBrokerConnection(url, clientId, subscriptions, settings));
         }
-        log.info("MQTT subscribing to {} broker(s): {}", connections.size(), brokerUrls);
+        log.info("MQTT subscribing to {} broker(s) as {}: {}", connections.size(), clientId, brokerUrls);
         connections.forEach(MqttBrokerConnection::ensureConnected);
         reconnector.scheduleWithFixedDelay(
                 () -> connections.forEach(MqttBrokerConnection::ensureConnected),
@@ -58,7 +65,7 @@ public class MqttBrokerPool {
     /** Subscribes on every broker, now and after each (re)connection. */
     public void subscribe(String topicFilter, IMqttMessageListener listener) {
         subscriptions.put(topicFilter, listener);
-        connections.forEach(connection -> connection.subscribe(topicFilter, listener));
+        connections.forEach(connection -> connection.subscribe(topicFilter));
     }
 
     public List<MqttBrokerStatus> status() {

@@ -27,7 +27,8 @@ public class MqttConfig {
      */
     @Bean
     public MqttBrokerPool mqttBrokerPool(@Value("${mqtt.broker-urls}") List<String> brokerUrls,
+                                         @Value("${mqtt.client-id:spottrack-backend}") String clientId,
                                          MqttConnectionSettings settings) {
-        return new MqttBrokerPool(brokerUrls, settings);
+        return new MqttBrokerPool(brokerUrls, clientId, settings);
     }
 }

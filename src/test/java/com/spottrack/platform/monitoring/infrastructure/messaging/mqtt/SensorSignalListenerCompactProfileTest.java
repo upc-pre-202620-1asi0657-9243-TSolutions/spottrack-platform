@@ -1,5 +1,7 @@
 package com.spottrack.platform.monitoring.infrastructure.messaging.mqtt;
 
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceCircuitBreaker;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
 import com.spottrack.platform.monitoring.application.commandServices.SensorPairingCommandService;
 import com.spottrack.platform.monitoring.application.commandServices.SessionTrackerCommandService;
@@ -56,7 +58,8 @@ class SensorSignalListenerCompactProfileTest {
 
         new SensorSignalListener(mqttBrokerPool, motionSensorRepository, sessionTrackerCommandService,
                 mock(MotionSensorCommandService.class), selector, rejectedSignals,
-                mock(SensorPairingCommandService.class)).subscribe();
+                mock(SensorPairingCommandService.class),
+                new PersistenceCircuitBreaker(CircuitBreaker.ofDefaults("test"))).subscribe();
 
         var captor = ArgumentCaptor.forClass(IMqttMessageListener.class);
         verify(mqttBrokerPool).subscribe(eq("sensors/+/signal"), captor.capture());
