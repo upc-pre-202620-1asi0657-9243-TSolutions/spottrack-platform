@@ -16,12 +16,22 @@ public final class ROIProjectionPersistenceAssembler {
                 entity.getRequestedDowntimeCost(),
                 entity.getRequestedEarnings(),
                 entity.getRoiIndex(),
-                entity.getDemandStatus());
+                entity.getDemandStatus(),
+                entity.getEquipmentId(),
+                entity.getGymId(),
+                entity.getEstimatedCost(),
+                entity.getPaybackMonths(),
+                entity.getLowDemandThresholdHours());
     }
 
     public static ROIProjectionPersistenceEntity toPersistenceFromDomain(ROIProjection roiProjection) {
         if (roiProjection == null) return null;
         var entity = new ROIProjectionPersistenceEntity();
+        copyToPersistence(roiProjection, entity);
+        return entity;
+    }
+
+    public static void copyToPersistence(ROIProjection roiProjection, ROIProjectionPersistenceEntity entity) {
         if (roiProjection.getId() != null) {
             entity.setId(roiProjection.getId());
         }
@@ -30,6 +40,10 @@ public final class ROIProjectionPersistenceAssembler {
         entity.setRequestedEarnings(roiProjection.getRequestedEarnings());
         entity.setRoiIndex(roiProjection.getRoiIndex());
         entity.setDemandStatus(roiProjection.getDemandStatus());
-        return entity;
+        entity.setEquipmentId(roiProjection.getEquipmentId());
+        entity.setGymId(roiProjection.getGymId());
+        entity.setEstimatedCost(roiProjection.getEstimatedCost());
+        entity.setPaybackMonths(roiProjection.getPaybackMonths());
+        entity.setLowDemandThresholdHours(roiProjection.getLowDemandThresholdHours());
     }
 }

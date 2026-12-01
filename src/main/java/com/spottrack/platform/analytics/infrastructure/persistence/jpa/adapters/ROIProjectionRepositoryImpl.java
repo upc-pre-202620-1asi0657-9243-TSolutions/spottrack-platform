@@ -23,7 +23,11 @@ public class ROIProjectionRepositoryImpl implements ROIProjectionRepository {
 
     @Override
     public ROIProjection save(ROIProjection roiProjection) {
-        var entity = ROIProjectionPersistenceAssembler.toPersistenceFromDomain(roiProjection);
+        var entity = roiProjection.getId() != null
+                ? jpaROIProjectionRepository.findById(roiProjection.getId())
+                        .orElseGet(com.spottrack.platform.analytics.infrastructure.persistence.jpa.entities.ROIProjectionPersistenceEntity::new)
+                : new com.spottrack.platform.analytics.infrastructure.persistence.jpa.entities.ROIProjectionPersistenceEntity();
+        ROIProjectionPersistenceAssembler.copyToPersistence(roiProjection, entity);
         var savedEntity = jpaROIProjectionRepository.save(entity);
         roiProjection.setId(savedEntity.getId());
         roiProjection.domainEvents().forEach(eventPublisher::publishEvent);
@@ -46,6 +50,13 @@ public class ROIProjectionRepositoryImpl implements ROIProjectionRepository {
     @Override
     public List<ROIProjection> findAll() {
         return this.jpaROIProjectionRepository.findAll().stream()
+                .map(ROIProjectionPersistenceAssembler::toDomainFromPersistence)
+                .toList();
+    }
+
+    @Override
+    public List<ROIProjection> findByEquipmentId(String equipmentId) {
+        return this.jpaROIProjectionRepository.findByEquipmentId(equipmentId).stream()
                 .map(ROIProjectionPersistenceAssembler::toDomainFromPersistence)
                 .toList();
     }

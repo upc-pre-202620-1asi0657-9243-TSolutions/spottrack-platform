@@ -33,4 +33,19 @@ public class ROIProjectionPersistenceEntity extends AuditableAbstractPersistence
 
     @Column(nullable = false)
     private String demandStatus;
+
+    @Column(nullable = true)
+    private String equipmentId;
+
+    @Column(nullable = true)
+    private String gymId;
+
+    @Column(nullable = true)
+    private Double estimatedCost;
+
+    @Column(nullable = true)
+    private Double paybackMonths;
+
+    @Column(nullable = true)
+    private Double lowDemandThresholdHours;
 }
