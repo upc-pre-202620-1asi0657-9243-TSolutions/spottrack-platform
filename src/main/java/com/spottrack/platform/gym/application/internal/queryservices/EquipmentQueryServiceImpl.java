@@ -71,11 +71,30 @@ public class EquipmentQueryServiceImpl implements EquipmentQueryService {
 
     @Override
     public List<Equipment> handle(GetAvailableAlternativesQuery query) {
-        return equipmentPersistenceRepository
-                .findByEquipmentNameAndStatusAndEquipmentIdNot(query.equipmentName(), EquipmentStatus.AVAILABLE, query.excludeEquipmentId())
-                .stream()
-                .map(EquipmentPersistenceAssembler::toDomainFromPersistence)
+        List<Equipment> candidates = (query.gymId() != null && !query.gymId().isBlank())
+                ? equipmentOfGym(query.gymId())
+                : equipmentPersistenceRepository
+                        .findByStatusAndEquipmentIdNot(EquipmentStatus.AVAILABLE, query.excludeEquipmentId())
+                        .stream()
+                        .map(EquipmentPersistenceAssembler::toDomainFromPersistence)
+                        .toList();
+
+        return candidates.stream()
+                .filter(e -> e.getStatus() == EquipmentStatus.AVAILABLE)
+                .filter(e -> query.excludeEquipmentId() == null || !query.excludeEquipmentId().equals(e.getId().uuid()))
+                .filter(e -> matchesAlternativeTarget(e, query))
                 .toList();
+    }
+
+    private static boolean matchesAlternativeTarget(Equipment equipment, GetAvailableAlternativesQuery query) {
+        if (query.muscleGroup() != null) {
+            var group = equipment.getMuscleGroup() != null
+                    ? equipment.getMuscleGroup()
+                    : com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup
+                            .inferFromEquipmentName(equipment.getEquipmentName());
+            return group == query.muscleGroup();
+        }
+        return query.equipmentName() != null && query.equipmentName().equals(equipment.getEquipmentName());
     }
 
     @Override

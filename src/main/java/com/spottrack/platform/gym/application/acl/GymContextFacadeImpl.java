@@ -142,6 +142,15 @@ public class GymContextFacadeImpl implements GymContextFacade {
     }
 
     @Override
+    public List<EquipmentSnapshot> findAvailableAlternativeSnapshots(
+            com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup muscleGroup,
+            String gymId,
+            String excludeEquipmentId) {
+        return toSnapshots(equipmentQueryService.handle(
+                new GetAvailableAlternativesQuery(null, excludeEquipmentId, muscleGroup, gymId)));
+    }
+
+    @Override
     public List<EquipmentSnapshot> findEquipmentSnapshotsByAdminUserId(Long adminUserId) {
         return toSnapshots(equipmentQueryService.handle(new GetEquipmentsByAdminUserIdQuery(adminUserId)));
     }
@@ -174,6 +183,7 @@ public class GymContextFacadeImpl implements GymContextFacade {
                 equipment.getEquipmentName(),
                 equipment.getModel(),
                 equipment.getStatus(),
-                equipment.getZoneId() != null ? equipment.getZoneId().uuid() : null);
+                equipment.getZoneId() != null ? equipment.getZoneId().uuid() : null,
+                equipment.getMuscleGroup());
     }
 }
