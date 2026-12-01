@@ -39,7 +39,12 @@ import com.spottrack.platform.iam.domain.model.valueobjects.Roles;
 import com.spottrack.platform.iam.domain.repositories.RoleRepository;
 import com.spottrack.platform.iam.domain.repositories.UserRepository;
 import com.spottrack.platform.maintenance.application.commandServices.MaintenanceCommandService;
+import com.spottrack.platform.maintenance.application.commandServices.SparePartCommandService;
+import com.spottrack.platform.maintenance.application.queryservices.SparePartQueryService;
+import com.spottrack.platform.maintenance.domain.model.commands.CreateSparePart;
+import com.spottrack.platform.maintenance.domain.model.queries.GetSparePartsByBranchQuery;
 import com.spottrack.platform.maintenance.application.queryservices.TechnicianQueryService;
+import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.maintenance.domain.model.commands.AssignTechnicalTicket;
 import com.spottrack.platform.maintenance.domain.model.commands.CreateTechnician;
 import com.spottrack.platform.maintenance.domain.model.commands.CreateTechnicalTicketCommand;
@@ -147,6 +152,9 @@ public class DevDataSeeder {
     private final RoutineCommandService routineCommandService;
     private final RoutineSessionCommandService routineSessionCommandService;
     private final RoutineSessionQueryService routineSessionQueryService;
+    private final SparePartCommandService sparePartCommandService;
+    private final SparePartQueryService sparePartQueryService;
+    private final GymContextFacade gymContextFacade;
 
     public DevDataSeeder(
             RoleCommandService roleCommandService,
@@ -179,7 +187,10 @@ public class DevDataSeeder {
             ReservationQueryService reservationQueryService,
             RoutineCommandService routineCommandService,
             RoutineSessionCommandService routineSessionCommandService,
-            RoutineSessionQueryService routineSessionQueryService) {
+            RoutineSessionQueryService routineSessionQueryService,
+            SparePartCommandService sparePartCommandService,
+            SparePartQueryService sparePartQueryService,
+            GymContextFacade gymContextFacade) {
         this.roleCommandService = roleCommandService;
         this.userCommandService = userCommandService;
         this.userRepository = userRepository;
@@ -212,6 +223,9 @@ public class DevDataSeeder {
         this.routineCommandService = routineCommandService;
         this.routineSessionCommandService = routineSessionCommandService;
         this.routineSessionQueryService = routineSessionQueryService;
+        this.sparePartCommandService = sparePartCommandService;
+        this.sparePartQueryService = sparePartQueryService;
+        this.gymContextFacade = gymContextFacade;
     }
 
     private record GymSeedResult(String gymId, String equipmentId) {}
@@ -238,6 +252,7 @@ public class DevDataSeeder {
         seedMaintenanceLog(gymSeed.equipmentId(), technicianId);
         seedMaintenanceThreshold(gymSeed.equipmentId());
         seedMonthOfUsage(gymSeed.equipmentId());
+        seedSpareParts(gymSeed.gymId(), gymSeed.equipmentId(), adminUserId);
         seedReservableEquipment(gymSeed.equipmentId(), firstClientId, secondClientId);
         seedRoutine(firstClientId);
 
@@ -274,6 +289,31 @@ public class DevDataSeeder {
         seedAnomalyAlert(benchId, zoneId);
 
         log.info("[DevDataSeeder] Month-of-usage data seeded.");
+    }
+
+    /** Stock of "Sede Central": two parts well supplied and one a single unit above its minimum, so the first usage
+     *  on the in-progress ticket raises the restock alert. */
+    private void seedSpareParts(String gymId, String equipmentId, Long adminUserId) {
+        var branchId = gymContextFacade.resolveBranchIdForEquipment(equipmentId).orElse(null);
+        if (branchId == null) {
+            log.warn("[DevDataSeeder] Could not resolve the branch of the primary equipment, skipping spare parts seed.");
+            return;
+        }
+        if (!sparePartQueryService.handle(new GetSparePartsByBranchQuery(branchId)).isEmpty()) {
+            log.info("[DevDataSeeder] Spare parts already seeded, skipping.");
+            return;
+        }
+        seedSparePart(gymId, branchId, "Banda de rodamiento", 8, 3, adminUserId);
+        seedSparePart(gymId, branchId, "Rodamiento de pedal", 12, 4, adminUserId);
+        seedSparePart(gymId, branchId, "Correa de transmisión", 4, 3, adminUserId);
+        log.info("[DevDataSeeder] Spare parts seeded for branch {}.", branchId);
+    }
+
+    private void seedSparePart(String gymId, String branchId, String name, int quantity, int minimumLevel, Long adminUserId) {
+        var result = sparePartCommandService.handle(new CreateSparePart(gymId, branchId, name, quantity, minimumLevel, adminUserId));
+        if (result instanceof Result.Failure<?, ?> f) {
+            log.error("[DevDataSeeder] Failed to seed spare part {}: {}", name, f.error());
+        }
     }
 
     /** Two pieces of equipment that no maintenance ticket ever touches, kept AVAILABLE at all times,

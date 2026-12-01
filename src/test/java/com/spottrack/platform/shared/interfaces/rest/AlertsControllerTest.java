@@ -130,7 +130,7 @@ class AlertsControllerTest {
         var badSeverity = controller.getAlerts(admin(), null, null, "INFO");
 
         assertEquals(400, badSource.getStatusCode().value());
-        assertEquals("source must be one of [MAINTENANCE, SENSOR, ANOMALY] but was 'RESERVATION'.", errorBody(badSource).details());
+        assertEquals("source must be one of [MAINTENANCE, SENSOR, ANOMALY, INVENTORY] but was 'RESERVATION'.", errorBody(badSource).details());
         assertEquals(400, badSeverity.getStatusCode().value());
         assertEquals("severity must be one of [WARNING, CRITICAL] but was 'INFO'.", errorBody(badSeverity).details());
     }

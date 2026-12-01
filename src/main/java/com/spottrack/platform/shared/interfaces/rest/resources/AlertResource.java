@@ -30,7 +30,7 @@ public record AlertResource(
         Date createdAt,
 
         @Schema(description = "Event that generated the alert. Null for alerts created before the source was tracked.",
-                example = "ANOMALY", allowableValues = {"MAINTENANCE", "SENSOR", "ANOMALY"}, nullable = true)
+                example = "ANOMALY", allowableValues = {"MAINTENANCE", "SENSOR", "ANOMALY", "INVENTORY"}, nullable = true)
         String source,
 
         @Schema(description = "When the alert was resolved. Null while pending, and for alerts resolved before the timestamp was tracked.",
