@@ -29,6 +29,9 @@ public interface GymContextFacade {
     // Returns the gymId for the gym that owns the given equipment, empty if equipment, zone, or branch not found.
     Optional<String> resolveGymIdForEquipment(String equipmentId);
 
+    // Returns the branchId of the branch that owns the given equipment's zone, empty if the equipment is not placed in a branch.
+    Optional<String> resolveBranchIdForEquipment(String equipmentId);
+
     // Returns true if the gym exists and its adminUserId matches the given adminUserId.
     boolean isGymOwnedByAdmin(String gymId, Long adminUserId);
 
