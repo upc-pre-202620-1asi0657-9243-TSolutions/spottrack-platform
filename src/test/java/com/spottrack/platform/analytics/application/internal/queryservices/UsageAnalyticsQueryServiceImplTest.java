@@ -10,10 +10,15 @@ import com.spottrack.platform.analytics.domain.repositories.UsageSessionReposito
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Clock;
 import java.time.DayOfWeek;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -37,11 +42,17 @@ class UsageAnalyticsQueryServiceImplTest {
     @BeforeEach
     void setUp() {
         UsageSessionRepository repository = new InMemoryUsageSessionRepository(sessions);
-        service = new UsageAnalyticsQueryServiceImpl(repository, gymContextFacade, 6, 22);
+        service = serviceWith(repository, ZoneId.systemDefault());
         when(gymContextFacade.findEquipmentSnapshotsByGymId("gym")).thenReturn(List.of(
                 equipment("A", EquipmentStatus.AVAILABLE),
                 equipment("B", EquipmentStatus.OCCUPIED),
                 equipment("C", EquipmentStatus.DECOMMISSIONED)));
+    }
+
+    private UsageAnalyticsQueryServiceImpl serviceWith(UsageSessionRepository repository, ZoneId storageZone) {
+        var gymClock = new GymClock(ZoneId.of("America/Lima"), Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC),
+                () -> storageZone);
+        return new UsageAnalyticsQueryServiceImpl(repository, gymContextFacade, gymClock, 6, 22);
     }
 
     @Test
@@ -139,6 +150,53 @@ class UsageAnalyticsQueryServiceImplTest {
             assertEquals(0.0, d.activeMinutes());
             assertEquals(0.0, d.previousActiveMinutes());
         });
+    }
+
+    @Test
+    void bucketsUtcStoredSessionsOnTheGymWallClockCrossingMidnightAndWeekday() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        // Stored as UTC wall clock: Tuesday 2026-01-06 01:00-02:00 = Monday 2026-01-05 20:00-21:00 in Lima.
+        session("A", LocalDateTime.of(2026, 1, 6, 1, 0), LocalDateTime.of(2026, 1, 6, 2, 0));
+        session("B", LocalDateTime.of(2026, 1, 6, 1, 0), LocalDateTime.of(2026, 1, 6, 1, 30));
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, DAY, DAY));
+
+        assertEquals(75.0, slot(heatmap.hourlyByDay(), DayOfWeek.MONDAY, 20).occupancyRate(),
+                "the evening falls on Monday 20:00 of the gym, not on Tuesday 01:00");
+        assertEquals(1, heatmap.hourlyByDay().stream().filter(o -> o.occupancyRate() > 0).count());
+        assertEquals(20, heatmap.peakHour());
+        assertEquals(new DailyUsage(DayOfWeek.MONDAY, 90.0, 0.0), heatmap.daily().get(0));
+        assertEquals(new DailyUsage(DayOfWeek.TUESDAY, 0.0, 0.0), heatmap.daily().get(1));
+    }
+
+    @Test
+    void theSameSessionsStoredInLimaWallClockGiveTheSameHeatmap() {
+        var utcSessions = new ArrayList<UsageSession>();
+        var limaSessions = new ArrayList<UsageSession>();
+        utcSessions.add(new UsageSession(null, "A", LocalDateTime.of(2026, 1, 6, 1, 0), LocalDateTime.of(2026, 1, 6, 2, 0)));
+        limaSessions.add(new UsageSession(null, "A", LocalDateTime.of(2026, 1, 5, 20, 0), LocalDateTime.of(2026, 1, 5, 21, 0)));
+
+        var fromUtc = serviceWith(new InMemoryUsageSessionRepository(utcSessions), ZoneId.of("UTC"))
+                .handle(new GetUsageHeatmapQuery("gym", null, DAY, DAY));
+        var fromLima = serviceWith(new InMemoryUsageSessionRepository(limaSessions), ZoneId.of("America/Lima"))
+                .handle(new GetUsageHeatmapQuery("gym", null, DAY, DAY));
+
+        assertEquals(fromLima.hourlyByDay(), fromUtc.hourlyByDay());
+        assertEquals(fromLima.hourly(), fromUtc.hourly());
+        assertEquals(fromLima.daily(), fromUtc.daily());
+        assertEquals(fromLima.occupancyRate(), fromUtc.occupancyRate());
+    }
+
+    @Test
+    void theWindowIsAGymDayEvenWhenTheStorageDayDiffers() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        // Sunday 2026-01-04 20:30-21:00 in Lima is Monday 2026-01-05 01:30-02:00 UTC: outside the Monday window in the gym.
+        session("A", LocalDateTime.of(2026, 1, 5, 1, 30), LocalDateTime.of(2026, 1, 5, 2, 0));
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, DAY, DAY));
+
+        assertEquals(0.0, heatmap.occupancyRate());
+        assertTrue(heatmap.hourlyByDay().stream().allMatch(o -> o.occupancyRate() == 0.0));
     }
 
     private void session(String equipmentId, LocalDateTime start, LocalDateTime end) {
