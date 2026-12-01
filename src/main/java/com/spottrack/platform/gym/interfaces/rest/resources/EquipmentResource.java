@@ -1,6 +1,7 @@
 package com.spottrack.platform.gym.interfaces.rest.resources;
 
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 import com.spottrack.platform.gym.domain.model.valueobjects.ManufacturerId;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -16,6 +17,7 @@ public record EquipmentResource(
         String zoneId,
         String purchaseCurrency,
         BigDecimal purchaseAmount,
-        LocalDate maintenanceThreshold
+        LocalDate maintenanceThreshold,
+        MuscleGroup muscleGroup
 ) {
 }

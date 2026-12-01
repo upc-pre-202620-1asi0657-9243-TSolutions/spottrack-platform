@@ -2,6 +2,7 @@ package com.spottrack.platform.gym.interfaces.rest.resources;
 
 import com.spottrack.platform.gym.domain.model.aggregates.Equipment;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 import com.spottrack.platform.gym.domain.model.valueobjects.ManufacturerId;
 import io.swagger.v3.oas.annotations.media.Schema;
 
@@ -24,6 +25,8 @@ public record RegisterEquipmentResource(
         @Schema
         BigDecimal purchaseAmount,
         @Schema(description = "Optional maintenance threshold date; defaults to today if not provided")
-        LocalDate maintenanceThreshold
+        LocalDate maintenanceThreshold,
+        @Schema(description = "Optional target muscle group; inferred from equipment name if omitted")
+        MuscleGroup muscleGroup
 ) {
 }

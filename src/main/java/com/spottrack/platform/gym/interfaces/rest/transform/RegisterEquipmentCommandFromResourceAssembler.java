@@ -15,7 +15,8 @@ public class RegisterEquipmentCommandFromResourceAssembler {
                 new ManufacturerId(resource.manufacturerId()),
                 new ZoneId(resource.zoneId()),
                 new Money(resource.purchaseAmount(), resource.purchaseCurrency()),
-                resource.maintenanceThreshold()
+                resource.maintenanceThreshold(),
+                resource.muscleGroup()
         );
     }
 }

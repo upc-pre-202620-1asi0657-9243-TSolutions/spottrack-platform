@@ -3,6 +3,8 @@ package com.spottrack.platform.maintenance.interfaces.acl;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
 
+import java.util.Set;
+
 public interface MaintenanceContextFacade {
 
     /**
@@ -10,4 +12,10 @@ public interface MaintenanceContextFacade {
      * Returns the technicianId used in tickets and assignments.
      */
     Result<String, ApplicationError> provisionTechnician(Long userId, Long adminUserId, String name);
+
+    /**
+     * Returns UUIDs of equipment that currently have an unresolved technical ticket,
+     * so reservation alternatives do not suggest broken machines (US14).
+     */
+    Set<String> findEquipmentIdsWithOpenTickets();
 }
