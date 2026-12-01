@@ -2,6 +2,7 @@ package com.spottrack.platform.gym.infrastructure.persistence.jpa.entities;
 
 
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 import com.spottrack.platform.gym.domain.model.valueobjects.ManufacturerId;
 import com.spottrack.platform.shared.domain.model.valueobjects.Money;
 import com.spottrack.platform.shared.infrastructure.persistence.jpa.entities.AuditableAbstractPersistenceEntity;
@@ -49,4 +50,8 @@ public class EquipmentPersistenceEntity extends AuditableAbstractPersistenceEnti
 
     @Column(nullable = true)
     private String zoneId;
+
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = true)
+    private MuscleGroup muscleGroup;
 }

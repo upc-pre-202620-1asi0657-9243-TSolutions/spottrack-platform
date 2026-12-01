@@ -11,4 +11,5 @@ public interface TechnicalTicketJpaRepository extends JpaRepository<TechnicalTic
     List<TechnicalTicketPersistenceEntity> findByEquipmentId(String equipmentId);
     Optional<TechnicalTicketPersistenceEntity> findByMaintenanceId(String maintenanceId);
     List<TechnicalTicketPersistenceEntity> findByTechnicianId(String technicianId);
+    List<TechnicalTicketPersistenceEntity> findByTicketStatusNot(String ticketStatus);
 }

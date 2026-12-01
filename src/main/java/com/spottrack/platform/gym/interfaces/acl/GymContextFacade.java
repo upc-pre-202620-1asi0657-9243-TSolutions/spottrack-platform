@@ -52,6 +52,15 @@ public interface GymContextFacade {
      */
     List<EquipmentSnapshot> findAvailableAlternativeSnapshots(String equipmentName, String excludeEquipmentId);
 
+    /**
+     * Available equipment targeting the requested muscle group inside the gym,
+     * excluding the given equipmentId (US13 / US14).
+     */
+    List<EquipmentSnapshot> findAvailableAlternativeSnapshots(
+            com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup muscleGroup,
+            String gymId,
+            String excludeEquipmentId);
+
     // Returns the equipment of every gym owned by the given admin.
     List<EquipmentSnapshot> findEquipmentSnapshotsByAdminUserId(Long adminUserId);
 

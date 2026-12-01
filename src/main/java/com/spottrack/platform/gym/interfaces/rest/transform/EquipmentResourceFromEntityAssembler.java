@@ -14,7 +14,8 @@ public class EquipmentResourceFromEntityAssembler {
                 equipment.getZoneId().uuid(),
                 equipment.getPurchasePrice().currency(),
                 equipment.getPurchasePrice().amount(),
-                equipment.getMaintenanceThreshold()
+                equipment.getMaintenanceThreshold(),
+                equipment.getMuscleGroup()
         );
     }
 }

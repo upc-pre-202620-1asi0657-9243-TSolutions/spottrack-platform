@@ -10,7 +10,6 @@ Feature: Alternative exercise suggestion engine
     When the client searches for an alternative
     Then the system suggests a similar exercise using the free equipment
 
-  @wip
   Scenario: No alternatives available
     Given every equipment in the weights area is occupied
     When the client searches for an alternative

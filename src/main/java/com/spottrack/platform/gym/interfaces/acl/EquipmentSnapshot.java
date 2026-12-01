@@ -1,6 +1,7 @@
 package com.spottrack.platform.gym.interfaces.acl;
 
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 
 /**
  * Read-only view of a piece of equipment for other bounded contexts, so they do not
@@ -11,11 +12,17 @@ import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
  * @param model         model reference, may be null
  * @param status        current status
  * @param zoneId        UUID of the zone it is placed in, null if not placed
+ * @param muscleGroup   target muscle group, may be null
  */
 public record EquipmentSnapshot(
         String equipmentId,
         String equipmentName,
         String model,
         EquipmentStatus status,
-        String zoneId) {
+        String zoneId,
+        MuscleGroup muscleGroup) {
+
+    public EquipmentSnapshot(String equipmentId, String equipmentName, String model, EquipmentStatus status, String zoneId) {
+        this(equipmentId, equipmentName, model, status, zoneId, null);
+    }
 }

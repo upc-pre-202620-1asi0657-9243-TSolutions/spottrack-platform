@@ -1,4 +1,4 @@
-@US14 @reservation @wip
+@US14 @reservation
 Feature: Alternatives filtered by muscle group
   As a frequent client
   I want suggested routines to respect my target muscle group and skip broken machines

@@ -15,6 +15,7 @@ public interface EquipmentPersistenceRepository extends JpaRepository<EquipmentP
     Optional<EquipmentPersistenceEntity> findByEquipmentName(String equipmentName);
     Optional<EquipmentPersistenceEntity> findByStatus(EquipmentStatus equipmentStatus);
     List<EquipmentPersistenceEntity> findByEquipmentNameAndStatusAndEquipmentIdNot(String equipmentName, EquipmentStatus status, String equipmentId);
+    List<EquipmentPersistenceEntity> findByStatusAndEquipmentIdNot(EquipmentStatus status, String equipmentId);
     List<EquipmentPersistenceEntity> findByMaintenanceThresholdLessThanEqualAndMaintenanceAlertSentFalse(LocalDate date);
     List<EquipmentPersistenceEntity> findByZoneId(String zoneId);
 }
