@@ -17,19 +17,27 @@ import com.spottrack.platform.monitoring.infrastructure.messaging.mqtt.translati
 import com.spottrack.platform.monitoring.infrastructure.messaging.mqtt.translation.TelemetrySignal;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceCircuitBreaker;
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceResilienceConfiguration;
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceUnavailableException;
 import org.eclipse.paho.client.mqttv3.IMqttMessageListener;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.dao.DataAccessResourceFailureException;
+import org.springframework.transaction.CannotCreateTransactionException;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -52,6 +60,7 @@ class SensorSignalListenerTest {
     private SensorPairingCommandService sensorPairingCommandService;
     private IMqttMessageListener signalHandler;
     private IMqttMessageListener heartbeatHandler;
+    private PersistenceCircuitBreaker persistence;
 
     @BeforeEach
     void setUp() {
@@ -68,8 +77,11 @@ class SensorSignalListenerTest {
 
         rejectedSignals = new RejectedSensorSignalRegistry();
 
+        persistence = new PersistenceResilienceConfiguration()
+                .persistenceCircuitBreaker(50, 4, 2, Duration.ofMinutes(1), 1);
+
         new SensorSignalListener(mqttBrokerPool, motionSensorRepository, sessionTrackerCommandService,
-                motionSensorCommandService, selector, rejectedSignals, sensorPairingCommandService).subscribe();
+                motionSensorCommandService, selector, rejectedSignals, sensorPairingCommandService, persistence).subscribe();
 
         var captor = ArgumentCaptor.forClass(IMqttMessageListener.class);
         verify(mqttBrokerPool).subscribe(eq("sensors/+/signal"), captor.capture());
@@ -228,6 +240,81 @@ class SensorSignalListenerTest {
         send(VALID_PAYLOAD);
 
         verify(sensorPairingCommandService).handle(new MarkSensorPairingUsedCommand(new MotionSensorId("dev-1")));
+    }
+
+    // --- DDR-09: the handler only returns normally (= message acknowledged) once the signal is persisted ---
+
+    @Test
+    void persistedSignalReturnsNormallySoItIsAcknowledged() {
+        givenRegisteredSensor("eq-7");
+        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class))).thenReturn(Result.success(null));
+
+        assertDoesNotThrow(() -> send(VALID_PAYLOAD));
+    }
+
+    @Test
+    void signalIsNotAcknowledgedWhenTheSensorLookupHitsADatabaseOutage() {
+        when(motionSensorRepository.findByMotionSensorId(any()))
+                .thenAnswer(invocation -> persistence.call(() -> {
+                    throw new CannotCreateTransactionException("Connection is not available, request timed out after 3000ms");
+                }));
+
+        assertThrows(PersistenceUnavailableException.class, () -> send(VALID_PAYLOAD));
+        verify(sessionTrackerCommandService, never()).handle(any(MotionSensorCaptureCommand.class));
+    }
+
+    @Test
+    void signalIsNotAcknowledgedWhenTheWriteFailureWasSwallowedIntoAResult() {
+        givenRegisteredSensor("eq-7");
+        // The application service catches the exception of the save and returns a failure;
+        // the guarded adapter call still marks the unit of work as failed.
+        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class))).thenAnswer(invocation -> {
+            try {
+                persistence.call(() -> {
+                    throw new DataAccessResourceFailureException("Communications link failure");
+                });
+            } catch (RuntimeException ignored) {
+                // swallowed like SessionTrackerCommandServiceImpl does
+            }
+            return Result.failure(ApplicationError.unexpected("sessionTracker", "Communications link failure"));
+        });
+
+        assertThrows(PersistenceUnavailableException.class, () -> send(VALID_PAYLOAD));
+    }
+
+    @Test
+    void signalIsNotAcknowledgedWhenAnUnguardedLookupHitsADatabaseOutage() {
+        givenRegisteredSensor("eq-7");
+        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class)))
+                .thenThrow(new CannotCreateTransactionException("Could not open JPA EntityManager for transaction"));
+
+        assertThrows(PersistenceUnavailableException.class, () -> send(VALID_PAYLOAD));
+    }
+
+    @Test
+    void businessFailureIsAcknowledgedAndNotRedelivered() {
+        givenRegisteredSensor("eq-7");
+        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class)))
+                .thenReturn(Result.failure(ApplicationError.notFound("Equipment", "eq-7")));
+
+        assertDoesNotThrow(() -> send(VALID_PAYLOAD));
+    }
+
+    @Test
+    void unexpectedNonDatabaseErrorIsAcknowledgedSoItCannotLoopForever() {
+        givenRegisteredSensor("eq-7");
+        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class)))
+                .thenThrow(new IllegalStateException("bug"));
+
+        assertDoesNotThrow(() -> send(VALID_PAYLOAD));
+    }
+
+    @Test
+    void heartbeatIsAcknowledgedEvenWhenTheDatabaseIsDown() {
+        when(motionSensorCommandService.handle(any(RecordMotionSensorHeartbeatCommand.class)))
+                .thenThrow(new CannotCreateTransactionException("Connection is not available"));
+
+        assertDoesNotThrow(() -> heartbeatHandler.messageArrived("sensors/dev-1/heartbeat", new MqttMessage(new byte[0])));
     }
 
     private void givenRegisteredSensor(String equipmentId) {

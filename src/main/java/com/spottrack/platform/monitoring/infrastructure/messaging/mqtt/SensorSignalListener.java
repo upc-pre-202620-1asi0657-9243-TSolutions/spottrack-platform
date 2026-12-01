@@ -12,6 +12,8 @@ import com.spottrack.platform.monitoring.infrastructure.messaging.mqtt.translati
 import com.spottrack.platform.monitoring.infrastructure.messaging.mqtt.translation.SensorPayloadTranslatorSelector;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceCircuitBreaker;
+import com.spottrack.platform.shared.infrastructure.persistence.resilience.PersistenceUnavailableException;
 import jakarta.annotation.PostConstruct;
 import org.eclipse.paho.client.mqttv3.MqttMessage;
 import org.slf4j.Logger;
@@ -28,6 +30,13 @@ import java.time.LocalDateTime;
  *   <li>{@code sensors/{deviceId}/heartbeat}: periodic sign of life, keeps the sensor online.</li>
  * </ul>
  * A motion signal also counts as a sign of life.
+ * <p>
+ * A motion signal is acknowledged to the broker only once it has been persisted (DDR-09):
+ * if any database call made while handling it failed because the database is unavailable
+ * (or the persistence circuit is open), the handler throws, the message stays
+ * unacknowledged and the broker redelivers it (QoS 1). Signals discarded on purpose
+ * (unknown device, unreadable payload) are acknowledged. Heartbeats are always
+ * acknowledged: the next one replaces a lost one.
  */
 @Component
 public class SensorSignalListener {
@@ -43,13 +52,15 @@ public class SensorSignalListener {
     private final SensorPayloadTranslatorSelector payloadTranslatorSelector;
     private final RejectedSensorSignalRegistry rejectedSignals;
     private final SensorPairingCommandService sensorPairingCommandService;
+    private final PersistenceCircuitBreaker persistence;
 
     public SensorSignalListener(MqttBrokerPool mqttBrokerPool, MotionSensorRepository motionSensorRepository,
                                 SessionTrackerCommandService sessionTrackerCommandService,
                                 MotionSensorCommandService motionSensorCommandService,
                                 SensorPayloadTranslatorSelector payloadTranslatorSelector,
                                 RejectedSensorSignalRegistry rejectedSignals,
-                                SensorPairingCommandService sensorPairingCommandService) {
+                                SensorPairingCommandService sensorPairingCommandService,
+                                PersistenceCircuitBreaker persistence) {
         this.mqttBrokerPool = mqttBrokerPool;
         this.motionSensorRepository = motionSensorRepository;
         this.sessionTrackerCommandService = sessionTrackerCommandService;
@@ -57,6 +68,7 @@ public class SensorSignalListener {
         this.payloadTranslatorSelector = payloadTranslatorSelector;
         this.rejectedSignals = rejectedSignals;
         this.sensorPairingCommandService = sensorPairingCommandService;
+        this.persistence = persistence;
     }
 
     @PostConstruct
@@ -65,7 +77,18 @@ public class SensorSignalListener {
         mqttBrokerPool.subscribe(HEARTBEAT_TOPIC_FILTER, (topic, message) -> handleHeartbeat(topic));
     }
 
+    /** @throws PersistenceUnavailableException when the signal could not be persisted: do not acknowledge it */
     private void handleSignal(String topic, MqttMessage message) {
+        try {
+            if (!persistence.failedDuring(() -> processSignal(topic, message))) return;
+        } catch (RuntimeException e) {
+            // only persistence failures escape processSignal
+            log.warn("MQTT sensor signal on {} not processed, database unavailable: {}", topic, e.getMessage());
+        }
+        throw new PersistenceUnavailableException("Signal on " + topic + " not persisted, database unavailable", null);
+    }
+
+    private void processSignal(String topic, MqttMessage message) {
         try {
             var deviceId = deviceIdFromTopic(topic);
             var sensor = motionSensorRepository.findByMotionSensorId(new MotionSensorId(deviceId));
@@ -92,7 +115,8 @@ public class SensorSignalListener {
                 log.warn("Failed to record motion sensor reading for equipmentId={}: {}",
                         sensor.get().getEquipmentId().uuid(), failure.error());
             }
-        } catch (Exception e) {
+        } catch (RuntimeException e) {
+            if (PersistenceCircuitBreaker.isPersistenceFailure(e)) throw e;
             log.error("Error processing MQTT sensor signal", e);
         }
     }
