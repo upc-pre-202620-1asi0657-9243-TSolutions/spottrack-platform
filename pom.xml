@@ -23,6 +23,9 @@
     <properties>
         <java.version>26</java.version>
         <jacoco.version>0.8.16</jacoco.version>
+        <!-- mvn test normal (y el pipeline) excluye las pruebas e2e; el perfil e2e corre solo esas. -->
+        <surefire.groups></surefire.groups>
+        <surefire.excludedGroups>e2e</surefire.excludedGroups>
         <sonar.coverage.jacoco.xmlReportPaths>${project.build.directory}/site/jacoco/jacoco.xml</sonar.coverage.jacoco.xmlReportPaths>
     </properties>
 
@@ -71,6 +74,13 @@
             <groupId>com.tngtech.archunit</groupId>
             <artifactId>archunit-junit5</artifactId>
             <version>1.5.1</version>
+            <scope>test</scope>
+        </dependency>
+        <dependency>
+            <!-- E2E de la webapp (perfil e2e); Selenium Manager descarga el driver del navegador. -->
+            <groupId>org.seleniumhq.selenium</groupId>
+            <artifactId>selenium-java</artifactId>
+            <version>4.54.0</version>
             <scope>test</scope>
         </dependency>
         <dependency>
@@ -185,6 +195,14 @@
                 </configuration>
             </plugin>
             <plugin>
+                <groupId>org.apache.maven.plugins</groupId>
+                <artifactId>maven-surefire-plugin</artifactId>
+                <configuration>
+                    <groups>${surefire.groups}</groups>
+                    <excludedGroups>${surefire.excludedGroups}</excludedGroups>
+                </configuration>
+            </plugin>
+            <plugin>
                 <groupId>org.jacoco</groupId>
                 <artifactId>jacoco-maven-plugin</artifactId>
                 <version>${jacoco.version}</version>
@@ -206,5 +224,16 @@
             </plugin>
         </plugins>
     </build>
+
+    <profiles>
+        <!-- Pruebas end-to-end con Selenium contra la webapp en local: mvnw test -Pe2e -->
+        <profile>
+            <id>e2e</id>
+            <properties>
+                <surefire.groups>e2e</surefire.groups>
+                <surefire.excludedGroups></surefire.excludedGroups>
+            </properties>
+        </profile>
+    </profiles>
 
 </project>
