@@ -7,6 +7,7 @@ import com.spottrack.platform.gym.domain.model.events.MaintenanceThresholdReache
 import com.spottrack.platform.gym.domain.model.entities.Manufacturer;
 import com.spottrack.platform.gym.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 import com.spottrack.platform.gym.domain.model.valueobjects.ManufacturerId;
 import com.spottrack.platform.gym.domain.model.valueobjects.ZoneId;
 import com.spottrack.platform.shared.domain.model.aggregates.AbstractDomainAggregateRoot;
@@ -38,6 +39,7 @@ public class Equipment extends AbstractDomainAggregateRoot<Equipment> {
     private LocalDate maintenanceThreshold;
     private boolean maintenanceAlertSent;
     private ZoneId zoneId;
+    private MuscleGroup muscleGroup;
 
 
     public Equipment() {}
@@ -54,6 +56,7 @@ public class Equipment extends AbstractDomainAggregateRoot<Equipment> {
          */
         this.maintenanceThreshold = LocalDate.now();
         this.zoneId = zoneId;
+        this.muscleGroup = MuscleGroup.inferFromEquipmentName(equipmentName);
     }
 
     public Equipment(RegisterEquipment command) {
@@ -64,6 +67,9 @@ public class Equipment extends AbstractDomainAggregateRoot<Equipment> {
         this.manufacturerId = command.manufacturerId();
         this.zoneId = command.zoneId();
         this.purchasePrice = command.purchasePrice();
+        this.muscleGroup = command.muscleGroup() != null
+                ? command.muscleGroup()
+                : MuscleGroup.inferFromEquipmentName(command.equipmentName());
         if (command.maintenanceThreshold() != null) {
             validateMaintenanceThreshold(command.maintenanceThreshold());
             this.maintenanceThreshold = command.maintenanceThreshold();

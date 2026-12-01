@@ -5,6 +5,7 @@ import com.spottrack.platform.gym.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.gym.domain.model.valueobjects.ManufacturerId;
 import com.spottrack.platform.gym.domain.model.valueobjects.ZoneId;
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.entities.EquipmentPersistenceEntity;
+import com.spottrack.platform.shared.domain.model.valueobjects.MuscleGroup;
 
 public class EquipmentPersistenceAssembler {
     private  EquipmentPersistenceAssembler(){
@@ -23,6 +24,9 @@ public class EquipmentPersistenceAssembler {
         equipment.setPurchasePrice(entity.getPurchasePrice());
         equipment.setMaintenanceThreshold(entity.getMaintenanceThreshold());
         equipment.setMaintenanceAlertSent(entity.isMaintenanceAlertSent());
+        equipment.setMuscleGroup(entity.getMuscleGroup() != null
+                ? entity.getMuscleGroup()
+                : MuscleGroup.inferFromEquipmentName(entity.getEquipmentName()));
         return equipment;
     }
 
@@ -38,6 +42,9 @@ public class EquipmentPersistenceAssembler {
         equipment.setPurchasePrice(domain.getPurchasePrice());
         equipment.setMaintenanceThreshold(domain.getMaintenanceThreshold());
         equipment.setMaintenanceAlertSent(domain.isMaintenanceAlertSent());
+        equipment.setMuscleGroup(domain.getMuscleGroup() != null
+                ? domain.getMuscleGroup()
+                : MuscleGroup.inferFromEquipmentName(domain.getEquipmentName()));
         return equipment;
     }
 
