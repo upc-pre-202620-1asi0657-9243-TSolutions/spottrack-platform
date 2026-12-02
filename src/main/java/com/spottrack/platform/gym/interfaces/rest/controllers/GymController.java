@@ -294,7 +294,7 @@ public class GymController {
         return switch (result) {
             case Result.Success<GymWhitelistEntry, ApplicationError> s ->
                     ResponseEntity.status(HttpStatus.CREATED)
-                            .body(new WhitelistEntryResource(s.value().getGymId(), s.value().getDni().value()));
+                            .body(toWhitelistResource(s.value().getGymId(), s.value().getDni().value()));
             case Result.Failure<GymWhitelistEntry, ApplicationError> f ->
                     ResponseEntity.status(HttpStatus.CONFLICT).body(f.error());
         };
@@ -329,9 +329,17 @@ public class GymController {
         if (ownershipError.isPresent()) return ownershipError.get();
         var entries = gymQueryService.handle(new GetWhitelistByGymIdQuery(gymId));
         var resources = entries.stream()
-                .map(e -> new WhitelistEntryResource(e.getGymId(), e.getDni().value()))
+                .map(e -> toWhitelistResource(e.getGymId(), e.getDni().value()))
                 .toList();
         return ResponseEntity.ok(resources);
+    }
+
+    /** Adds who signed up with the DNI and whether they already joined this gym. */
+    private WhitelistEntryResource toWhitelistResource(String gymId, String dni) {
+        return profilesContextFacade.fetchClientSummaryByDni(dni)
+                .map(client -> new WhitelistEntryResource(gymId, dni, client.fullName(), client.email(),
+                        profilesContextFacade.hasAssociationWithGym(client.clientId(), gymId)))
+                .orElseGet(() -> new WhitelistEntryResource(gymId, dni));
     }
 
     private Long resolveAdminUserId(Authentication authentication) {

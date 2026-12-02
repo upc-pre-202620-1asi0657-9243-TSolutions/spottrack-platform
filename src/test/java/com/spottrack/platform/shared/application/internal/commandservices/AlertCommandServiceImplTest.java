@@ -6,6 +6,9 @@ import com.spottrack.platform.shared.domain.model.aggregates.Alert;
 import com.spottrack.platform.shared.domain.model.commands.ClearAlertCommand;
 import com.spottrack.platform.shared.domain.model.commands.ClearResolvedAlertsCommand;
 import com.spottrack.platform.shared.domain.model.commands.CreateAlertCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAlertReadCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAlertUnreadCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAllAlertsReadCommand;
 import com.spottrack.platform.shared.domain.model.commands.ResolveAlertCommand;
 import com.spottrack.platform.shared.domain.model.valueobjects.AlertSeverity;
 import com.spottrack.platform.shared.domain.model.valueobjects.AlertSource;
@@ -176,5 +179,82 @@ class AlertCommandServiceImplTest {
         create(ADMIN, AlertSource.SENSOR);
 
         assertEquals(0, success(service.handle(new ClearResolvedAlertsCommand(ADMIN))));
+    }
+
+    @Test
+    void markReadRecordsTheTimeAndIsIdempotent() {
+        var alert = create(ADMIN, AlertSource.SENSOR);
+
+        var first = success(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN)));
+        var readAt = first.getReadAt();
+        var second = success(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN)));
+
+        assertTrue(second.isRead());
+        assertNotNull(readAt);
+        assertSame(readAt, second.getReadAt());
+        assertTrue(repository.findById(alert.getId()).orElseThrow().isRead());
+    }
+
+    @Test
+    void markUnreadForgetsTheReadTime() {
+        var alert = create(ADMIN, AlertSource.SENSOR);
+        success(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN)));
+
+        var unread = success(service.handle(new MarkAlertUnreadCommand(alert.getId(), ADMIN)));
+
+        assertFalse(unread.isRead());
+        assertNull(unread.getReadAt());
+    }
+
+    @Test
+    void markReadOrUnreadOfAnUnknownAlertIsNotFound() {
+        assertEquals("ALERT_NOT_FOUND", error(service.handle(new MarkAlertReadCommand(404L, ADMIN))).code());
+        assertEquals("ALERT_NOT_FOUND", error(service.handle(new MarkAlertUnreadCommand(404L, ADMIN))).code());
+    }
+
+    @Test
+    void markReadOrUnreadOfAnotherAdminsAlertIsForbidden() {
+        var alert = create(OTHER_ADMIN, AlertSource.SENSOR);
+
+        assertEquals("FORBIDDEN", error(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN))).code());
+        assertEquals("FORBIDDEN", error(service.handle(new MarkAlertUnreadCommand(alert.getId(), ADMIN))).code());
+        assertFalse(alert.isRead());
+    }
+
+    @Test
+    void markReadOfAClearedAlertIsNotFound() {
+        var alert = createResolved(ADMIN);
+        success(service.handle(new ClearAlertCommand(alert.getId(), ADMIN)));
+
+        assertEquals("ALERT_NOT_FOUND", error(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN))).code());
+        assertEquals("ALERT_NOT_FOUND", error(service.handle(new MarkAlertUnreadCommand(alert.getId(), ADMIN))).code());
+    }
+
+    @Test
+    void markAllReadMarksOnlyTheCallersUnreadPendingAlerts() {
+        var pendingA = create(ADMIN, AlertSource.SENSOR);
+        var pendingB = create(ADMIN, AlertSource.ANOMALY);
+        var alreadyRead = create(ADMIN, AlertSource.MAINTENANCE);
+        success(service.handle(new MarkAlertReadCommand(alreadyRead.getId(), ADMIN)));
+        var readAt = alreadyRead.getReadAt();
+        var resolved = createResolved(ADMIN);
+        var othersPending = create(OTHER_ADMIN, AlertSource.SENSOR);
+
+        var marked = success(service.handle(new MarkAllAlertsReadCommand(ADMIN)));
+
+        assertEquals(2, marked);
+        assertTrue(pendingA.isRead());
+        assertTrue(pendingB.isRead());
+        assertSame(readAt, alreadyRead.getReadAt());
+        assertFalse(resolved.isRead());
+        assertFalse(othersPending.isRead());
+    }
+
+    @Test
+    void markAllReadWithNothingUnreadSucceeds() {
+        var alert = create(ADMIN, AlertSource.SENSOR);
+        success(service.handle(new MarkAlertReadCommand(alert.getId(), ADMIN)));
+
+        assertEquals(0, success(service.handle(new MarkAllAlertsReadCommand(ADMIN))));
     }
 }

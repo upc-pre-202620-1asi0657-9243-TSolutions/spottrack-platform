@@ -18,7 +18,8 @@ public final class AlertPersistenceAssembler {
                 entity.isResolved(),
                 entity.getResolvedAt(),
                 entity.getClearedAt(),
-                entity.getCreatedAt()
+                entity.getCreatedAt(),
+                entity.getReadAt()
         );
     }
 
@@ -34,6 +35,7 @@ public final class AlertPersistenceAssembler {
         entity.setResolved(alert.isResolved());
         entity.setResolvedAt(alert.getResolvedAt());
         entity.setClearedAt(alert.getClearedAt());
+        entity.setReadAt(alert.getReadAt());
         return entity;
     }
 }

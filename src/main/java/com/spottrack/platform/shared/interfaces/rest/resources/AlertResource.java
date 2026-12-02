@@ -7,7 +7,7 @@ import java.util.Date;
 @Schema(
         name = "AlertResponse",
         description = "Alert information response",
-        example = "{\"id\": 1, \"equipmentId\": \"...\", \"severity\": \"CRITICAL\", \"message\": \"Anomaly reported: ...\", \"isResolved\": false, \"createdAt\": \"2026-10-27T10:15:00.000+00:00\", \"source\": \"ANOMALY\", \"resolvedAt\": null}"
+        example = "{\"id\": 1, \"equipmentId\": \"...\", \"severity\": \"CRITICAL\", \"message\": \"Anomaly reported: ...\", \"isResolved\": false, \"createdAt\": \"2026-10-27T10:15:00.000+00:00\", \"source\": \"ANOMALY\", \"resolvedAt\": null, \"read\": false, \"readAt\": null}"
 )
 public record AlertResource(
 
@@ -35,6 +35,13 @@ public record AlertResource(
 
         @Schema(description = "When the alert was resolved. Null while pending, and for alerts resolved before the timestamp was tracked.",
                 nullable = true)
-        Date resolvedAt
+        Date resolvedAt,
+
+        @Schema(description = "Whether the admin has already read the alert", example = "false")
+        boolean read,
+
+        @Schema(description = "When the admin first read the alert. Null while unread, and for alerts created before the read state was tracked.",
+                nullable = true)
+        Date readAt
 ) {
 }

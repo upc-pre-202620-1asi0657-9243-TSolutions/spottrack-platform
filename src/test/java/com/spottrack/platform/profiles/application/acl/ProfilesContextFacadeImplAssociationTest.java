@@ -6,6 +6,7 @@ import com.spottrack.platform.profiles.application.commandservices.BusinessProfi
 import com.spottrack.platform.profiles.application.queryservices.AdminQueryService;
 import com.spottrack.platform.profiles.application.queryservices.ClientQueryService;
 import com.spottrack.platform.profiles.domain.model.aggregates.Client;
+import com.spottrack.platform.profiles.domain.model.queries.GetClientByDniQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetClientByIdQuery;
 import com.spottrack.platform.profiles.domain.model.valueobjects.Dni;
 import com.spottrack.platform.profiles.domain.model.valueobjects.EmailAddress;
@@ -17,6 +18,7 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Optional;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -48,6 +50,24 @@ class ProfilesContextFacadeImplAssociationTest {
                 mock(BusinessProfileCommandService.class),
                 associationRepository,
                 gymContextFacade);
+    }
+
+    @Test
+    void findsTheClientWhoSignedUpWithADni() {
+        when(clientQueryService.handle(new GetClientByDniQuery(DNI))).thenReturn(Optional.of(completeClient()));
+
+        var summary = facade.fetchClientSummaryByDni(DNI).orElseThrow();
+
+        assertEquals(CLIENT_ID, summary.clientId());
+        assertEquals("ana@mail.com", summary.email());
+    }
+
+    @Test
+    void findsNobodyForAnUnclaimedDni() {
+        when(clientQueryService.handle(new GetClientByDniQuery(DNI))).thenReturn(Optional.empty());
+
+        assertTrue(facade.fetchClientSummaryByDni(DNI).isEmpty());
+        assertTrue(facade.fetchClientSummaryByDni(" ").isEmpty());
     }
 
     @Test

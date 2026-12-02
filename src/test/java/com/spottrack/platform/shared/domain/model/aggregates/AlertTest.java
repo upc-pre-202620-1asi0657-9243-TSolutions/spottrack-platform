@@ -97,6 +97,54 @@ class AlertTest {
     }
 
     @Test
+    void aNewAlertIsUnread() {
+        var alert = pending();
+
+        assertFalse(alert.isRead());
+        assertNull(alert.getReadAt());
+    }
+
+    @Test
+    void markingReadRecordsTheReadTime() {
+        var alert = pending();
+
+        alert.markRead(FIRST);
+
+        assertTrue(alert.isRead());
+        assertSame(FIRST, alert.getReadAt());
+    }
+
+    @Test
+    void markingAnAlreadyReadAlertKeepsTheOriginalTime() {
+        var alert = pending();
+        alert.markRead(FIRST);
+
+        alert.markRead(SECOND);
+
+        assertSame(FIRST, alert.getReadAt());
+    }
+
+    @Test
+    void markingUnreadForgetsTheReadTime() {
+        var alert = pending();
+        alert.markRead(FIRST);
+
+        alert.markUnread();
+
+        assertFalse(alert.isRead());
+        assertNull(alert.getReadAt());
+    }
+
+    @Test
+    void theReadTimeIsRestoredFromTheFullConstructor() {
+        var alert = new Alert(1L, 42L, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
+                false, null, null, CREATED, FIRST);
+
+        assertTrue(alert.isRead());
+        assertSame(FIRST, alert.getReadAt());
+    }
+
+    @Test
     void requiresTheMandatoryFields() {
         assertThrows(NullPointerException.class,
                 () -> new Alert(1L, null, "eq-1", AlertSeverity.WARNING, null, "msg", false, null, null, CREATED));

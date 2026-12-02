@@ -13,6 +13,8 @@ public interface ClientRepository {
 
     Optional<Client> findByEmailAddress(EmailAddress emailAddress);
 
+    Optional<Client> findByDni(String dni);
+
     Client save(Client client);
 
     boolean existsByEmailAddress(EmailAddress emailAddress);
