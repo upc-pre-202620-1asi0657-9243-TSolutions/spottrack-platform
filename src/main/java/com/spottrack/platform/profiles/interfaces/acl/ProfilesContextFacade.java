@@ -61,4 +61,10 @@ public interface ProfilesContextFacade {
      * whitelisted there. Returns false if the client has no complete profile.
      */
     boolean hasAssociationWithGym(Long clientId, String gymId);
+
+    /**
+     * Returns the client who signed up with the given DNI, or empty if nobody has
+     * (or the profile is incomplete).
+     */
+    Optional<ClientSummary> fetchClientSummaryByDni(String dni);
 }

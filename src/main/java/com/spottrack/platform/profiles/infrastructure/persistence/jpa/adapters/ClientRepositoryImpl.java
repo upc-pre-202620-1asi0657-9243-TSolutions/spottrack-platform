@@ -43,6 +43,12 @@ public class ClientRepositoryImpl implements ClientRepository {
     }
 
     @Override
+    public Optional<Client> findByDni(String dni) {
+        return clientPersistenceRepository.findByDni(dni).stream().findFirst()
+                .map(ClientPersistenceAssembler::toDomainFromPersistence);
+    }
+
+    @Override
     public Client save(Client client) {
         boolean isNew = client.getId() == null;
         var savedEntity = clientPersistenceRepository.save(ClientPersistenceAssembler.toPersistenceFromDomain(client));

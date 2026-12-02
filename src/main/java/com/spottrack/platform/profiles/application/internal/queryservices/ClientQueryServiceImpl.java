@@ -4,6 +4,7 @@ import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.profiles.application.queryservices.ClientQueryService;
 import com.spottrack.platform.profiles.domain.model.aggregates.Client;
 import com.spottrack.platform.profiles.domain.model.entities.ClientGymAssociation;
+import com.spottrack.platform.profiles.domain.model.queries.GetClientByDniQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetClientByEmailQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetClientByIdQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetClientByUserIdQuery;
@@ -42,6 +43,11 @@ public class ClientQueryServiceImpl implements ClientQueryService {
     @Override
     public Optional<Client> handle(GetClientByEmailQuery query) {
         return clientRepository.findByEmailAddress(query.emailAddress());
+    }
+
+    @Override
+    public Optional<Client> handle(GetClientByDniQuery query) {
+        return clientRepository.findByDni(query.dni());
     }
 
     @Override

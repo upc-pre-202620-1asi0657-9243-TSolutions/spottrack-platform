@@ -9,12 +9,14 @@ import com.spottrack.platform.profiles.domain.model.commands.CreateAdminCommand;
 import com.spottrack.platform.profiles.domain.model.commands.CreateBusinessProfileCommand;
 import com.spottrack.platform.profiles.domain.model.queries.GetAdminByEmailQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetAdminByUserIdQuery;
+import com.spottrack.platform.profiles.domain.model.queries.GetClientByDniQuery;
 import com.spottrack.platform.profiles.domain.model.queries.GetClientByEmailQuery;
 import com.spottrack.platform.profiles.domain.model.valueobjects.BusinessInfo;
 import com.spottrack.platform.profiles.domain.model.valueobjects.ClientId;
 import com.spottrack.platform.profiles.domain.model.valueobjects.EmailAddress;
 import com.spottrack.platform.profiles.domain.model.valueobjects.PhoneNumber;
 import com.spottrack.platform.profiles.infrastructure.persistence.jpa.repositories.ClientGymAssociationPersistenceRepository;
+import com.spottrack.platform.profiles.interfaces.acl.ClientSummary;
 import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
@@ -170,6 +172,14 @@ public class ProfilesContextFacadeImpl implements ProfilesContextFacade {
         return associationRepository.findByClientIdAndActiveTrue(clientId)
                 .filter(a -> gymId.equals(a.getGymId()))
                 .isPresent();
+    }
+
+    @Override
+    public Optional<ClientSummary> fetchClientSummaryByDni(String dni) {
+        if (dni == null || dni.isBlank()) return Optional.empty();
+        return clientQueryService.handle(new GetClientByDniQuery(dni))
+                .filter(c -> c.isProfileComplete())
+                .map(c -> new ClientSummary(c.getId(), c.getFullName(), c.getEmailAddress()));
     }
 
     @Override
