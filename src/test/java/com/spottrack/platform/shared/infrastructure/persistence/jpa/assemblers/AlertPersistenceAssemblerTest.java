@@ -18,6 +18,7 @@ class AlertPersistenceAssemblerTest {
     private static final Date CREATED = new Date(1_000L);
     private static final Date RESOLVED = new Date(2_000L);
     private static final Date CLEARED = new Date(3_000L);
+    private static final Date READ = new Date(4_000L);
 
     @Test
     void roundTripsSourceResolutionAndClearingTimes() {
@@ -53,5 +54,31 @@ class AlertPersistenceAssemblerTest {
         assertNull(alert.getSource());
         assertNull(alert.getResolvedAt());
         assertFalse(alert.isCleared());
+        assertFalse(alert.isRead());
+        assertNull(alert.getReadAt());
+    }
+
+    @Test
+    void roundTripsTheReadTime() {
+        var alert = new Alert(5L, 42L, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
+                false, null, null, CREATED, READ);
+
+        var entity = AlertPersistenceAssembler.toPersistenceFromDomain(alert);
+        var restored = AlertPersistenceAssembler.toDomainFromPersistence(entity);
+
+        assertEquals(READ, entity.getReadAt());
+        assertTrue(restored.isRead());
+        assertEquals(READ, restored.getReadAt());
+    }
+
+    @Test
+    void anUnreadAlertPersistsANullReadTime() {
+        var alert = new Alert(5L, 42L, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
+                false, null, null, CREATED);
+
+        var entity = AlertPersistenceAssembler.toPersistenceFromDomain(alert);
+
+        assertNull(entity.getReadAt());
+        assertFalse(AlertPersistenceAssembler.toDomainFromPersistence(entity).isRead());
     }
 }

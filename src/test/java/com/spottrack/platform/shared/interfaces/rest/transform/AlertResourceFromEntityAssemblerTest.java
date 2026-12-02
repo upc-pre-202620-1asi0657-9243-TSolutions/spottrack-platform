@@ -16,6 +16,7 @@ class AlertResourceFromEntityAssemblerTest {
 
     private static final Date CREATED = new Date(1_000L);
     private static final Date RESOLVED = new Date(2_000L);
+    private static final Date READ = new Date(3_000L);
 
     @Test
     void exposesSourceAndResolvedAtAlongsideTheExistingFields() {
@@ -43,5 +44,18 @@ class AlertResourceFromEntityAssemblerTest {
         assertNull(resource.source());
         assertNull(resource.resolvedAt());
         assertFalse(resource.isResolved());
+        assertFalse(resource.read());
+        assertNull(resource.readAt());
+    }
+
+    @Test
+    void exposesTheReadStateAtTheEnd() {
+        var alert = new Alert(5L, 42L, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
+                false, null, null, CREATED, READ);
+
+        var resource = AlertResourceFromEntityAssembler.toResourceFromEntity(alert);
+
+        assertTrue(resource.read());
+        assertEquals(READ, resource.readAt());
     }
 }

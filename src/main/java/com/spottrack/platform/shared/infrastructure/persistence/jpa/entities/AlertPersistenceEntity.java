@@ -41,6 +41,9 @@ public class AlertPersistenceEntity extends AuditableAbstractPersistenceEntity {
     @Column(name = "cleared_at")
     private Date clearedAt;
 
+    @Column(name = "read_at")
+    private Date readAt;
+
     public Long getAdminUserId() { return adminUserId; }
     public void setAdminUserId(Long adminUserId) { this.adminUserId = adminUserId; }
 
@@ -64,4 +67,7 @@ public class AlertPersistenceEntity extends AuditableAbstractPersistenceEntity {
 
     public Date getClearedAt() { return clearedAt; }
     public void setClearedAt(Date clearedAt) { this.clearedAt = clearedAt; }
+
+    public Date getReadAt() { return readAt; }
+    public void setReadAt(Date readAt) { this.readAt = readAt; }
 }

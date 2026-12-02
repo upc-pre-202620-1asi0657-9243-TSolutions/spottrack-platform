@@ -8,6 +8,9 @@ import com.spottrack.platform.shared.application.result.Result;
 import com.spottrack.platform.shared.domain.model.aggregates.Alert;
 import com.spottrack.platform.shared.domain.model.commands.ClearAlertCommand;
 import com.spottrack.platform.shared.domain.model.commands.ClearResolvedAlertsCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAlertReadCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAlertUnreadCommand;
+import com.spottrack.platform.shared.domain.model.commands.MarkAllAlertsReadCommand;
 import com.spottrack.platform.shared.domain.model.commands.ResolveAlertCommand;
 import com.spottrack.platform.shared.domain.model.queries.GetAlertsByAdminUserIdQuery;
 import com.spottrack.platform.shared.domain.model.valueobjects.AlertSeverity;
@@ -29,6 +32,7 @@ import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -46,6 +50,7 @@ class AlertsControllerTest {
     private static final Long CLIENT_ID = 7L;
     private static final Date CREATED = new Date(1_000L);
     private static final Date RESOLVED = new Date(2_000L);
+    private static final Date READ = new Date(3_000L);
 
     private AlertCommandService commandService;
     private AlertQueryService queryService;
@@ -66,6 +71,11 @@ class AlertsControllerTest {
     private static Alert alert(boolean resolved) {
         return new Alert(1L, ADMIN_ID, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
                 resolved, resolved ? RESOLVED : null, null, CREATED);
+    }
+
+    private static Alert readAlert() {
+        return new Alert(1L, ADMIN_ID, "eq-1", AlertSeverity.WARNING, AlertSource.SENSOR, "msg",
+                false, null, null, CREATED, READ);
     }
 
     private GetAlertsByAdminUserIdQuery capturedQuery() {
@@ -232,6 +242,60 @@ class AlertsControllerTest {
     }
 
     @Test
+    void markReadReturnsTheReadAlert() {
+        when(commandService.handle(new MarkAlertReadCommand(1L, ADMIN_ID))).thenReturn(Result.success(readAlert()));
+
+        var response = controller.markAlertRead(admin(), 1L);
+
+        assertEquals(200, response.getStatusCode().value());
+        var resource = assertInstanceOf(AlertResource.class, response.getBody());
+        assertTrue(resource.read());
+        assertEquals(READ, resource.readAt());
+    }
+
+    @Test
+    void markUnreadReturnsTheUnreadAlert() {
+        when(commandService.handle(new MarkAlertUnreadCommand(1L, ADMIN_ID))).thenReturn(Result.success(alert(false)));
+
+        var response = controller.markAlertUnread(admin(), 1L);
+
+        assertEquals(200, response.getStatusCode().value());
+        var resource = assertInstanceOf(AlertResource.class, response.getBody());
+        assertFalse(resource.read());
+        assertNull(resource.readAt());
+    }
+
+    @Test
+    void markReadOrUnreadOfAnotherAdminsAlertIs403AndUnknownIs404() {
+        when(commandService.handle(new MarkAlertReadCommand(1L, ADMIN_ID)))
+                .thenReturn(Result.failure(ApplicationError.forbidden("Alert", "alertId:1")));
+        when(commandService.handle(new MarkAlertReadCommand(2L, ADMIN_ID)))
+                .thenReturn(Result.failure(ApplicationError.notFound("Alert", "2")));
+        when(commandService.handle(new MarkAlertUnreadCommand(1L, ADMIN_ID)))
+                .thenReturn(Result.failure(ApplicationError.forbidden("Alert", "alertId:1")));
+        when(commandService.handle(new MarkAlertUnreadCommand(2L, ADMIN_ID)))
+                .thenReturn(Result.failure(ApplicationError.notFound("Alert", "2")));
+
+        assertEquals(403, controller.markAlertRead(admin(), 1L).getStatusCode().value());
+        assertEquals(404, controller.markAlertRead(admin(), 2L).getStatusCode().value());
+        assertEquals(403, controller.markAlertUnread(admin(), 1L).getStatusCode().value());
+        var notFound = controller.markAlertUnread(admin(), 2L);
+        assertEquals(404, notFound.getStatusCode().value());
+        assertEquals("ALERT_NOT_FOUND", errorBody(notFound).code());
+    }
+
+    @Test
+    void markAllReadReturns204EvenWithNothingToMark() {
+        when(commandService.handle(new MarkAllAlertsReadCommand(ADMIN_ID))).thenReturn(Result.success(0));
+
+        var response = controller.markAllAlertsRead(admin());
+
+        assertEquals(204, response.getStatusCode().value());
+        assertNull(response.getBody());
+        verify(commandService).handle(new MarkAllAlertsReadCommand(ADMIN_ID));
+    }
+
+    @Test
     void mutatingEndpointsForAnUnknownUserAre404WithoutTouchingTheServices() {
         when(iamContextFacade.fetchUserIdByUsername("ghost@mail.com")).thenReturn(Optional.empty());
         var ghost = auth("ghost@mail.com", "ROLE_ADMIN");
@@ -239,9 +303,15 @@ class AlertsControllerTest {
         assertEquals(404, controller.resolveAlert(ghost, 1L).getStatusCode().value());
         assertEquals(404, controller.clearAlert(ghost, 1L).getStatusCode().value());
         assertEquals(404, controller.clearResolvedAlerts(ghost).getStatusCode().value());
+        assertEquals(404, controller.markAlertRead(ghost, 1L).getStatusCode().value());
+        assertEquals(404, controller.markAlertUnread(ghost, 1L).getStatusCode().value());
+        assertEquals(404, controller.markAllAlertsRead(ghost).getStatusCode().value());
         verify(commandService, never()).handle(any(ResolveAlertCommand.class));
         verify(commandService, never()).handle(any(ClearAlertCommand.class));
         verify(commandService, never()).handle(any(ClearResolvedAlertsCommand.class));
+        verify(commandService, never()).handle(any(MarkAlertReadCommand.class));
+        verify(commandService, never()).handle(any(MarkAlertUnreadCommand.class));
+        verify(commandService, never()).handle(any(MarkAllAlertsReadCommand.class));
     }
 
     @Test
@@ -249,6 +319,13 @@ class AlertsControllerTest {
         assertEquals("hasRole('ADMIN')", preAuthorize("resolveAlert"));
         assertEquals("hasRole('ADMIN')", preAuthorize("clearAlert"));
         assertEquals("hasRole('ADMIN')", preAuthorize("clearResolvedAlerts"));
+    }
+
+    @Test
+    void readStateEndpointsAreAdminOnly() {
+        assertEquals("hasRole('ADMIN')", preAuthorize("markAlertRead"));
+        assertEquals("hasRole('ADMIN')", preAuthorize("markAlertUnread"));
+        assertEquals("hasRole('ADMIN')", preAuthorize("markAllAlertsRead"));
     }
 
     private static String preAuthorize(String methodName) {

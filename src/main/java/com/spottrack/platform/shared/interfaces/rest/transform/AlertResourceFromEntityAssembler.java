@@ -14,7 +14,9 @@ public class AlertResourceFromEntityAssembler {
                 alert.isResolved(),
                 alert.getCreatedAt(),
                 alert.getSource() != null ? alert.getSource().name() : null,
-                alert.getResolvedAt()
+                alert.getResolvedAt(),
+                alert.isRead(),
+                alert.getReadAt()
         );
     }
 }

@@ -44,8 +44,17 @@ public class Alert extends AbstractDomainAggregateRoot<Alert> {
     @Getter
     private Date createdAt;
 
+    /** Null while the admin has not read the alert, and for alerts created before the read state was tracked. */
+    @Getter
+    private Date readAt;
+
     public Alert(Long id, Long adminUserId, String equipmentId, AlertSeverity severity, AlertSource source,
                  String message, boolean resolved, Date resolvedAt, Date clearedAt, Date createdAt) {
+        this(id, adminUserId, equipmentId, severity, source, message, resolved, resolvedAt, clearedAt, createdAt, null);
+    }
+
+    public Alert(Long id, Long adminUserId, String equipmentId, AlertSeverity severity, AlertSource source,
+                 String message, boolean resolved, Date resolvedAt, Date clearedAt, Date createdAt, Date readAt) {
         this.id = id;
         this.adminUserId = Objects.requireNonNull(adminUserId, "Admin user id must not be null");
         this.equipmentId = Objects.requireNonNull(equipmentId, "Equipment id must not be null");
@@ -56,10 +65,28 @@ public class Alert extends AbstractDomainAggregateRoot<Alert> {
         this.resolvedAt = resolvedAt;
         this.clearedAt = clearedAt;
         this.createdAt = Objects.requireNonNull(createdAt, "Created at must not be null");
+        this.readAt = readAt;
     }
 
     public boolean isCleared() {
         return clearedAt != null;
+    }
+
+    public boolean isRead() {
+        return readAt != null;
+    }
+
+    /** Idempotent: marking an already read alert as read keeps the original read time. */
+    public void markRead(Date now) {
+        if (readAt != null) {
+            return;
+        }
+        this.readAt = Objects.requireNonNull(now, "Read time must not be null");
+    }
+
+    /** Puts the alert back as unread, so it is highlighted again in the alert center. */
+    public void markUnread() {
+        this.readAt = null;
     }
 
     /** Idempotent: resolving an already resolved alert keeps the original resolution time. */
