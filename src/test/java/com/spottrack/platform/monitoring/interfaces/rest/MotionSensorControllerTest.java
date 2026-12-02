@@ -8,6 +8,7 @@ import com.spottrack.platform.monitoring.application.queryservices.MotionSensorQ
 import com.spottrack.platform.monitoring.domain.model.aggregates.MotionSensor;
 import com.spottrack.platform.monitoring.domain.model.commands.RegisterMotionSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.queries.GetAllMotionSensorsQuery;
+import com.spottrack.platform.monitoring.domain.model.queries.GetPairedMotionSensorIdsQuery;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.MotionSensorId;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.RegisterMotionSensorResource;
@@ -20,9 +21,12 @@ import org.springframework.security.core.Authentication;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -66,6 +70,20 @@ class MotionSensorControllerTest {
         assertEquals("Bike", resources.get(0).equipmentName());
         assertEquals("OCCUPIED", resources.get(0).equipmentStatus());
         assertNull(resources.get(1).equipmentName());
+    }
+
+    @Test
+    void sensorsWithAnActiveQrPairingAreFlaggedAsPaired() {
+        var paired = sensor("eq-1");
+        var simulated = sensor("eq-2");
+        when(queryService.handle(any(GetAllMotionSensorsQuery.class))).thenReturn(List.of(paired, simulated));
+        when(queryService.handle(any(GetPairedMotionSensorIdsQuery.class)))
+                .thenReturn(Set.of(paired.getMotionSensorId().uuid()));
+
+        var resources = controller.getAllMotionSensors();
+
+        assertTrue(resources.get(0).paired());
+        assertFalse(resources.get(1).paired());
     }
 
     @Test

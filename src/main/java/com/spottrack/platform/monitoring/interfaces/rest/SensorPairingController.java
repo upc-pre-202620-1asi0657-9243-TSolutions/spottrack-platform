@@ -3,9 +3,13 @@ package com.spottrack.platform.monitoring.interfaces.rest;
 import com.spottrack.platform.monitoring.application.commandServices.SensorPairingCommandService;
 import com.spottrack.platform.monitoring.application.ports.QrCodeRenderer;
 import com.spottrack.platform.monitoring.domain.model.commands.IssueSensorPairingCommand;
+import com.spottrack.platform.monitoring.domain.model.commands.RevokeSensorPairingCommand;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.IssueSensorPairingResource;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.SensorPairingResource;
 import com.spottrack.platform.monitoring.interfaces.rest.transform.SensorPairingResourceFromIssued;
+import com.spottrack.platform.shared.application.result.ApplicationError;
+import com.spottrack.platform.shared.application.result.Result;
+import com.spottrack.platform.shared.interfaces.rest.transform.ErrorResponseAssembler;
 import com.spottrack.platform.shared.interfaces.rest.transform.ResponseEntityAssembler;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -18,6 +22,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -69,5 +74,26 @@ public class SensorPairingController {
         return ResponseEntity.status(response.getStatusCode())
                 .cacheControl(CacheControl.noStore())
                 .body(response.getBody());
+    }
+
+    @DeleteMapping("/{motionSensorId}/pairing")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Unpair a motion sensor",
+            description = "Revokes the sensor's active QR pairing (PENDING or USED) and removes its broker credential, "
+                    + "so the device that scanned the QR can no longer publish. If the sensor's gym has simulated "
+                    + "traffic on, the IoT simulator picks the sensor up again.")
+    @ApiResponses(value = {
+            @ApiResponse(responseCode = "204", description = "Sensor unpaired"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid token"),
+            @ApiResponse(responseCode = "403", description = "The caller is not an ADMIN"),
+            @ApiResponse(responseCode = "404", description = "Motion sensor not found, or it has no active pairing"),
+            @ApiResponse(responseCode = "500", description = "The brokers could not revoke the credential; the pairing stays active")
+    })
+    public ResponseEntity<?> revokePairing(@PathVariable String motionSensorId) {
+        var result = sensorPairingCommandService.handle(new RevokeSensorPairingCommand(motionSensorId));
+        if (result instanceof Result.Failure<Integer, ApplicationError> failure) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(failure.error());
+        }
+        return ResponseEntity.noContent().build();
     }
 }

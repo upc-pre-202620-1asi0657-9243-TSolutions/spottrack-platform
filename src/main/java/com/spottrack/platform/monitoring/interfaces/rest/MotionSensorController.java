@@ -5,6 +5,7 @@ import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
 import com.spottrack.platform.monitoring.application.queryservices.MotionSensorQueryService;
 import com.spottrack.platform.monitoring.domain.model.queries.GetAllMotionSensorsQuery;
+import com.spottrack.platform.monitoring.domain.model.queries.GetPairedMotionSensorIdsQuery;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.MotionSensorResource;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.RegisterMotionSensorResource;
 import com.spottrack.platform.monitoring.interfaces.rest.transform.MotionSensorResourceFromEntity;
@@ -56,10 +57,12 @@ public class MotionSensorController {
     @GetMapping
     @PreAuthorize("hasRole('ADMIN')")
     public List<MotionSensorResource> getAllMotionSensors() {
+        var paired = motionSensorQueryService.handle(new GetPairedMotionSensorIdsQuery());
         return motionSensorQueryService.handle(new GetAllMotionSensorsQuery()).stream()
                 .map(sensor -> MotionSensorResourceFromEntity.toResourceFromEntity(
                         sensor,
-                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null)
+                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null),
+                        paired.contains(sensor.getMotionSensorId().uuid())
                 ))
                 .toList();
     }
@@ -72,11 +75,13 @@ public class MotionSensorController {
                 .map(equipment -> equipment.equipmentId())
                 .collect(Collectors.toSet());
 
+        var paired = motionSensorQueryService.handle(new GetPairedMotionSensorIdsQuery());
         return motionSensorQueryService.handle(new GetAllMotionSensorsQuery()).stream()
                 .filter(sensor -> myEquipmentIds.contains(sensor.getEquipmentId().uuid()))
                 .map(sensor -> MotionSensorResourceFromEntity.toResourceFromEntity(
                         sensor,
-                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null)
+                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null),
+                        paired.contains(sensor.getMotionSensorId().uuid())
                 ))
                 .toList();
     }
@@ -113,7 +118,8 @@ public class MotionSensorController {
                 result,
                 sensor -> MotionSensorResourceFromEntity.toResourceFromEntity(
                         sensor,
-                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null)
+                        gymContextFacade.findEquipmentSnapshotById(sensor.getEquipmentId().uuid()).orElse(null),
+                        false // just registered: no QR issued yet
                 ),
                 HttpStatus.CREATED
         );
