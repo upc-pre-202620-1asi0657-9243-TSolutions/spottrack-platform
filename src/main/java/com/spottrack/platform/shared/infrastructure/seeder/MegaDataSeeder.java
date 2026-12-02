@@ -537,7 +537,7 @@ public class MegaDataSeeder {
             e.usageMinutes += seconds / 60.0;
             var gymStart = UsageTimeline.start(UsageTimeline.recentDay(random, USAGE_HISTORY_DAYS, gymClock), seconds, random);
             eventPublisher.publishEvent(new SessionTimeCalculatedAnalyticsIntegrationEvent(
-                    UUID.randomUUID().toString(), e.id, LocalTime.ofSecondOfDay(seconds),
+                    UUID.randomUUID().toString(), e.id, seconds,
                     gymClock.toStorage(gymStart), gymClock.toStorage(gymStart.plusSeconds(seconds))));
         }
         stats.merge("usageSessions", sessions, Integer::sum);

@@ -10,6 +10,7 @@ import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.time.Duration;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertTrue;
@@ -62,6 +63,16 @@ class SessionTrackerCommandServiceImplCaptureTest {
 
         assertTrue(service.handle(new MotionSensorCaptureCommand(EQUIPMENT, true)).isFailure());
         verify(repository, never()).save(any());
+    }
+
+    @Test
+    void sensorMotionWithADurationOpensTheTrackersActivityWindow() {
+        when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.of(snapshot(EquipmentStatus.OCCUPIED)));
+
+        var result = service.handle(new MotionSensorCaptureCommand(EQUIPMENT, true, Duration.ofMinutes(5)));
+
+        var tracker = result.getOrElse(null);
+        assertTrue(tracker.getActiveUntil().isAfter(tracker.getLastActivityAt().plusMinutes(4)));
     }
 
     private static EquipmentSnapshot snapshot(EquipmentStatus status) {

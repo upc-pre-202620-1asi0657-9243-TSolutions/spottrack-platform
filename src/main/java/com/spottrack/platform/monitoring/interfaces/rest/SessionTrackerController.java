@@ -129,8 +129,14 @@ public class SessionTrackerController {
                     ApplicationError.notFound("SessionTracker", sessionTrackerId));
         }
         var entity = entityOpt.get();
-        var trueActivity = entity.peekTrueActivity();
+        var trueActivity = asTimeOfDay(entity.peekTrueActivity());
         return ResponseEntity.ok(toEnrichedResource(entity, trueActivity));
+    }
+
+    /** The resource shows the activity as hh:mm:ss; a preview past a full day is capped instead of wrapping. */
+    private static java.time.LocalTime asTimeOfDay(java.time.Duration activity) {
+        var seconds = Math.min(activity.toSeconds(), java.time.LocalTime.MAX.toSecondOfDay());
+        return java.time.LocalTime.ofSecondOfDay(Math.max(0, seconds));
     }
 
     private SessionTrackerResource toEnrichedResource(SessionTracker tracker) {

@@ -101,7 +101,7 @@ public class SessionTrackerCommandServiceImpl implements SessionTrackerCommandSe
         if (command.movementDetectedViaSensor()) markOccupiedIfAvailable(equipment.get());
         try {
             var tracker = findOrCreateActiveTrackerForEquipment(command.equipmentId());
-            tracker.captureMotionSensorReading(command.movementDetectedViaSensor());
+            tracker.captureMotionSensorReading(command.movementDetectedViaSensor(), command.activityWindow());
             var saved = sessionTrackerRepository.save(tracker);
             return Result.success(saved);
         } catch (IllegalArgumentException e) {

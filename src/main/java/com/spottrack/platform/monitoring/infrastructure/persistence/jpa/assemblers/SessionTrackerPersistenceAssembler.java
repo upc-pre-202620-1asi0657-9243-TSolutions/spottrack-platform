@@ -12,6 +12,7 @@ public class SessionTrackerPersistenceAssembler {
                 entity.getContinuousActivity(), entity.getSeconds(), entity.isSessionIsActive(), entity.isSessionIsInactive(),
                 entity.getFirstActivityAt(),
                 entity.getLastActivityAt(),
+                entity.getActiveUntil(),
                 entity.getCreatedAt() != null
                         ? entity.getCreatedAt().toInstant().atZone(ZoneId.systemDefault()).toLocalDateTime()
                         : null);
@@ -29,6 +30,7 @@ public class SessionTrackerPersistenceAssembler {
         persistenceEntity.setSessionIsInactive(entity.isSessionIsInactive());
         persistenceEntity.setFirstActivityAt(entity.getFirstActivityAt());
         persistenceEntity.setLastActivityAt(entity.getLastActivityAt());
+        persistenceEntity.setActiveUntil(entity.getActiveUntil());
         return persistenceEntity;
     }
 }

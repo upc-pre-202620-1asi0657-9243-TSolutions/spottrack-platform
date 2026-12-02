@@ -73,7 +73,6 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -488,7 +487,7 @@ public class RealisticDataSeeder {
             long seconds = e.sessionSeconds.get(i).longValue();
             var gymStart = UsageTimeline.start(startDate.plusDays(e.sessionDays.get(i)), seconds, random);
             eventPublisher.publishEvent(new SessionTimeCalculatedAnalyticsIntegrationEvent(
-                    UUID.randomUUID().toString(), e.equipmentId, LocalTime.ofSecondOfDay(seconds),
+                    UUID.randomUUID().toString(), e.equipmentId, seconds,
                     gymClock.toStorage(gymStart), gymClock.toStorage(gymStart.plusSeconds(seconds))));
         }
         return e.sessionSeconds.size();
