@@ -59,10 +59,8 @@ import com.spottrack.platform.membership.domain.model.valueobjects.PaymentPurpos
 import com.spottrack.platform.membership.domain.model.valueobjects.PaymentStatus;
 import com.spottrack.platform.membership.domain.repositories.PaymentRepository;
 import com.spottrack.platform.monitoring.application.commandServices.AnomalyCommandService;
-import com.spottrack.platform.monitoring.application.commandServices.CameraSensorCommandService;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
 import com.spottrack.platform.monitoring.domain.model.commands.MarkMotionSensorDisconnectedCommand;
-import com.spottrack.platform.monitoring.domain.model.commands.RegisterCameraSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.RegisterMotionSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.ReportAnomalyCommand;
 import com.spottrack.platform.monitoring.interfaces.events.SessionTimeCalculatedAnalyticsIntegrationEvent;
@@ -273,7 +271,6 @@ public class LightDataSeeder {
     private final GymCommandService gymCommandService;
     private final EquipmentCommandService equipmentCommandService;
     private final MotionSensorCommandService motionSensorCommandService;
-    private final CameraSensorCommandService cameraSensorCommandService;
     private final AnomalyCommandService anomalyCommandService;
     private final MaintenanceCommandService maintenanceCommandService;
     private final SparePartCommandService sparePartCommandService;
@@ -303,7 +300,6 @@ public class LightDataSeeder {
                            GymCommandService gymCommandService,
                            EquipmentCommandService equipmentCommandService,
                            MotionSensorCommandService motionSensorCommandService,
-                           CameraSensorCommandService cameraSensorCommandService,
                            AnomalyCommandService anomalyCommandService,
                            MaintenanceCommandService maintenanceCommandService,
                            SparePartCommandService sparePartCommandService,
@@ -332,7 +328,6 @@ public class LightDataSeeder {
         this.gymCommandService = gymCommandService;
         this.equipmentCommandService = equipmentCommandService;
         this.motionSensorCommandService = motionSensorCommandService;
-        this.cameraSensorCommandService = cameraSensorCommandService;
         this.anomalyCommandService = anomalyCommandService;
         this.maintenanceCommandService = maintenanceCommandService;
         this.sparePartCommandService = sparePartCommandService;
@@ -490,10 +485,6 @@ public class LightDataSeeder {
     private void seedSensors(SeededEquipment e) {
         soft("motion sensor", () -> motionSensorCommandService.handle(new RegisterMotionSensorCommand(e.id, null)));
         count("motionSensors");
-        if (e.machine.zone().equals("Cardio")) {
-            soft("camera sensor", () -> cameraSensorCommandService.handle(new RegisterCameraSensorCommand(e.id)));
-            count("cameraSensors");
-        }
     }
 
     /** Same integration event monitoring publishes when a session ends; analytics builds the activity report from it. */

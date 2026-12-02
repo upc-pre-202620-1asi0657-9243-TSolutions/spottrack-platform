@@ -111,25 +111,6 @@ public class SessionTrackerCommandServiceImpl implements SessionTrackerCommandSe
         }
     }
 
-    @Override
-    public Result<SessionTracker, ApplicationError> handle(CameraCaptureMotionCommand command) {
-        var equipment = gymContextFacade.findEquipmentSnapshotById(command.equipmentId().uuid());
-        if (equipment.isEmpty()) {
-            return Result.failure(ApplicationError.notFound("Equipment", command.equipmentId().uuid()));
-        }
-        if (command.movementDetectedViaVideo()) markOccupiedIfAvailable(equipment.get());
-        try {
-            var tracker = findOrCreateActiveTrackerForEquipment(command.equipmentId());
-            tracker.captureCameraMotion(command.movementDetectedViaVideo());
-            var saved = sessionTrackerRepository.save(tracker);
-            return Result.success(saved);
-        } catch (IllegalArgumentException e) {
-            return Result.failure(ApplicationError.validationError("sessionTracker", e.getMessage()));
-        } catch (Exception e) {
-            return Result.failure(ApplicationError.unexpected("sessionTracker", e.getMessage()));
-        }
-    }
-
     /**
      * REQUIRES_NEW: this handler is invoked from an AFTER_COMMIT transactional event
      * listener, where the original transaction's resources are already tearing down.
