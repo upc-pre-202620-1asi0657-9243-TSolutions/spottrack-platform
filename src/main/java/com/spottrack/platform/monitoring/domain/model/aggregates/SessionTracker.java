@@ -172,8 +172,11 @@ public class SessionTracker extends AbstractDomainAggregateRoot {
         return activeUntil != null && activeUntil.isAfter(lastActivityAt) ? activeUntil : lastActivityAt;
     }
 
-    /** activityEnd() as of now: a window that hasn't elapsed yet only counts up to the present. */
-    private LocalDateTime activityEndAsOf(LocalDateTime now) {
+    /**
+     * activityEnd() as of now: a window that hasn't elapsed yet only counts up to the present. Null when the
+     * session never captured motion. Same end a finished session is reported with (see calculateSessionTime()).
+     */
+    public LocalDateTime activityEndAsOf(LocalDateTime now) {
         var end = activityEnd();
         return end != null && end.isAfter(now) ? now : end;
     }
