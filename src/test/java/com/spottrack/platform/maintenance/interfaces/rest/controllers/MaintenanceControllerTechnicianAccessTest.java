@@ -1,5 +1,6 @@
 package com.spottrack.platform.maintenance.interfaces.rest.controllers;
 
+import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.maintenance.application.commandServices.MaintenanceCommandService;
@@ -24,7 +25,9 @@ import com.spottrack.platform.maintenance.infrastructure.persistence.jpa.reposit
 import com.spottrack.platform.maintenance.infrastructure.persistence.jpa.repositories.TechnicalTicketJpaRepository;
 import com.spottrack.platform.maintenance.interfaces.rest.resources.CreateTechnicianResource;
 import com.spottrack.platform.maintenance.interfaces.rest.resources.ModifyTicketStatusResource;
+import com.spottrack.platform.maintenance.interfaces.rest.resources.TechnicalTicketResource;
 import com.spottrack.platform.maintenance.interfaces.rest.resources.TechnicianResource;
+import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.shared.application.result.Result;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
 import org.junit.jupiter.api.BeforeEach;
@@ -95,6 +98,50 @@ class MaintenanceControllerTechnicianAccessTest {
         assertEquals(1, ((List<?>) response.getBody()).size());
         verify(ticketJpaRepository).findByTechnicianId(TECH_ID);
         verify(ticketJpaRepository, never()).findAll();
+    }
+
+    @Test
+    void assignedTicketsCarryTheEquipmentAndBranchNames() {
+        when(ticketJpaRepository.findByTechnicianId(TECH_ID)).thenReturn(List.of(ticketEntity(OWN_TICKET, TECH_ID)));
+        when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.of(
+                new EquipmentSnapshot("eq-1", "Treadmill", "T5", EquipmentStatus.AVAILABLE, "zone-1")));
+        when(gymContextFacade.resolveBranchIdForEquipment("eq-1")).thenReturn(Optional.of("branch-1"));
+        when(gymContextFacade.findBranchName("branch-1")).thenReturn(Optional.of("Miraflores"));
+
+        var response = controller.getTicketsAssignedToMe(technician());
+
+        var ticket = (TechnicalTicketResource) ((List<?>) response.getBody()).get(0);
+        assertEquals("Treadmill", ticket.equipmentName());
+        assertEquals("Miraflores", ticket.branchName());
+    }
+
+    @Test
+    void assignedTicketsKeepWorkingWhenTheEquipmentIsGone() {
+        when(ticketJpaRepository.findByTechnicianId(TECH_ID)).thenReturn(List.of(ticketEntity(OWN_TICKET, TECH_ID)));
+        when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.empty());
+        when(gymContextFacade.resolveBranchIdForEquipment("eq-1")).thenReturn(Optional.empty());
+
+        var response = controller.getTicketsAssignedToMe(technician());
+
+        var ticket = (TechnicalTicketResource) ((List<?>) response.getBody()).get(0);
+        assertEquals("eq-1", ticket.equipmentId());
+        assertEquals(null, ticket.equipmentName());
+        assertEquals(null, ticket.branchName());
+    }
+
+    @Test
+    void technicianReadsTheirOwnRosterEntry() {
+        var response = controller.getCurrentTechnician(technician());
+
+        assertEquals(200, response.getStatusCode().value());
+        assertEquals(new TechnicianResource(TECH_ID, "Maria Perez"), response.getBody());
+    }
+
+    @Test
+    void userWithoutRosterEntryGetsNotFoundOnTechnicianMe() {
+        when(technicianQueryService.handle(new GetTechnicianByUserIdQuery(TECH_USER_ID))).thenReturn(Optional.empty());
+
+        assertEquals(404, controller.getCurrentTechnician(technician()).getStatusCode().value());
     }
 
     @Test
@@ -244,6 +291,7 @@ class MaintenanceControllerTechnicianAccessTest {
     @Test
     void technicianEndpointsAreGuardedByTheRightRoles() {
         assertEquals("hasRole('TECHNICIAN')", preAuthorize("getTicketsAssignedToMe"));
+        assertEquals("hasRole('TECHNICIAN')", preAuthorize("getCurrentTechnician"));
         for (var method : List.of("completeMaintenance", "modifyTicketStatus", "registerMaintenanceCompletion",
                 "getMaintenanceCompletionLog")) {
             assertEquals("hasAnyRole('ADMIN','TECHNICIAN')", preAuthorize(method));

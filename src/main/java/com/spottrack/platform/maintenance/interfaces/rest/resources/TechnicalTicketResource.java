@@ -31,5 +31,9 @@ public record TechnicalTicketResource(
         @Schema(description = "When the ticket was created", example = "2026-11-27T09:15:00")
         LocalDateTime createdAt,
         @Schema(description = "When work started, null if not started", example = "2026-11-28T08:00:00")
-        LocalDateTime startedAt
+        LocalDateTime startedAt,
+        @Schema(description = "Name of the equipment, filled for the technician's own tickets; null otherwise", example = "Treadmill")
+        String equipmentName,
+        @Schema(description = "Name of the branch where the equipment is, filled for the technician's own tickets; null otherwise", example = "Miraflores")
+        String branchName
 ) {}

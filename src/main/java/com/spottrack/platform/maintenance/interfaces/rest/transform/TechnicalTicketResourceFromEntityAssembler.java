@@ -6,6 +6,11 @@ import com.spottrack.platform.maintenance.interfaces.rest.resources.TechnicalTic
 public class TechnicalTicketResourceFromEntityAssembler {
 
     public static TechnicalTicketResource toResourceFromEntity(TechnicalTicket ticket) {
+        return toResourceFromEntity(ticket, null, null);
+    }
+
+    /** Same resource with the equipment and branch names a technician needs to find the machine. */
+    public static TechnicalTicketResource toResourceFromEntity(TechnicalTicket ticket, String equipmentName, String branchName) {
         return new TechnicalTicketResource(
                 ticket.getTicketId().uuid(),
                 ticket.getMaintenanceId(),
@@ -17,7 +22,9 @@ public class TechnicalTicketResourceFromEntityAssembler {
                 ticket.getTicketStatus(),
                 ticket.getMaintenanceStatus(),
                 ticket.getCreatedAt(),
-                ticket.getStartedAt()
+                ticket.getStartedAt(),
+                equipmentName,
+                branchName
         );
     }
 }

@@ -1,5 +1,6 @@
 package com.spottrack.platform.maintenance.interfaces.rest.controllers;
 
+import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.maintenance.application.commandServices.MaintenanceCommandService;
@@ -69,6 +70,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.Authentication;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.HashMap;
 import java.util.Optional;
 
 @RestController
@@ -398,12 +400,47 @@ public class MaintenanceController {
             return ErrorResponseAssembler.toErrorResponseFromApplicationError(
                     ApplicationError.notFound("Technician", authentication.getName()));
         }
+        // A technician cannot read the gym's equipment list, so the names travel with the ticket.
+        var equipmentNames = new HashMap<String, Optional<String>>();
+        var branchNames = new HashMap<String, Optional<String>>();
         var resources = technicalTicketJpaRepository
                 .findByTechnicianId(technician.get().getTechnicianId().uuid()).stream()
                 .map(TechnicalTicketPersistenceAssembler::toDomainFromPersistence)
-                .map(TechnicalTicketResourceFromEntityAssembler::toResourceFromEntity)
+                .map(ticket -> {
+                    var equipmentId = ticket.getEquipmentId();
+                    var equipmentName = equipmentId == null ? Optional.<String>empty()
+                            : equipmentNames.computeIfAbsent(equipmentId, id -> gymContextFacade
+                                    .findEquipmentSnapshotById(id).map(EquipmentSnapshot::equipmentName));
+                    var branchName = equipmentId == null ? Optional.<String>empty()
+                            : branchNames.computeIfAbsent(equipmentId, id -> gymContextFacade
+                                    .resolveBranchIdForEquipment(id).flatMap(gymContextFacade::findBranchName));
+                    return TechnicalTicketResourceFromEntityAssembler.toResourceFromEntity(
+                            ticket, equipmentName.orElse(null), branchName.orElse(null));
+                })
                 .toList();
         return ResponseEntity.ok(resources);
+    }
+
+    @Operation(
+            summary = "Get the calling technician",
+            description = "Technician-only. Returns the roster entry (id and name) of the technician behind the bearer token."
+    )
+    @ApiResponses({
+            @ApiResponse(responseCode = "200", description = "Technician found",
+                    content = @Content(schema = @Schema(implementation = TechnicianResource.class))),
+            @ApiResponse(responseCode = "401", ref = OpenApiConfiguration.RESPONSES_REF + "Unauthorized"),
+            @ApiResponse(responseCode = "403", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceForbidden"),
+            @ApiResponse(responseCode = "404", ref = OpenApiConfiguration.RESPONSES_REF + "MaintenanceNotFound")
+    })
+    @GetMapping("/technicians/me")
+    @PreAuthorize("hasRole('TECHNICIAN')")
+    public ResponseEntity<?> getCurrentTechnician(Authentication authentication) {
+        var technician = resolveTechnician(authentication);
+        if (technician.isEmpty()) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.notFound("Technician", authentication.getName()));
+        }
+        return ResponseEntity.ok(TechnicianResourceFromEntityAssembler.toResourceFromEntity(technician.get()));
     }
 
     @Operation(
