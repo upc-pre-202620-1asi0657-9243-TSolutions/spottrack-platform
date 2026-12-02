@@ -9,12 +9,17 @@ import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -28,6 +33,10 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UsageAnalyticsControllerReadAccessTest {
+
+    /** 03:00 UTC on Dec 1st is still Nov 30th in Lima: the default window must end on the gym's day. */
+    private static final GymClock GYM_CLOCK = new GymClock(ZoneId.of("America/Lima"),
+            Clock.fixed(Instant.parse("2026-12-01T03:00:00Z"), ZoneOffset.UTC), () -> ZoneOffset.UTC);
 
     private static final String GYM_ID = "gym-san-isidro";
     private static final String BRANCH_ID = "branch-1";
@@ -47,7 +56,7 @@ class UsageAnalyticsControllerReadAccessTest {
         iamContextFacade = mock(IamContextFacade.class);
         profilesContextFacade = mock(ProfilesContextFacade.class);
         controller = new UsageAnalyticsController(queryService, mock(UsageReportQueryService.class), mock(UsageReportRenderer.class),
-                gymContextFacade, iamContextFacade, profilesContextFacade);
+                gymContextFacade, iamContextFacade, profilesContextFacade, GYM_CLOCK);
         when(queryService.handle(any(GetUsageHeatmapQuery.class))).thenReturn(heatmap());
     }
 

@@ -11,6 +11,7 @@ import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -24,6 +25,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
@@ -41,6 +46,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class UsageAnalyticsControllerReportTest {
+
+    /** 03:00 UTC on Dec 1st is still Nov 30th in Lima: the default window must end on the gym's day. */
+    private static final GymClock GYM_CLOCK = new GymClock(ZoneId.of("America/Lima"),
+            Clock.fixed(Instant.parse("2026-12-01T03:00:00Z"), ZoneOffset.UTC), () -> ZoneOffset.UTC);
+    private static final LocalDate GYM_TODAY = LocalDate.of(2026, 11, 30);
 
     private static final String GYM_ID = "gym-san-isidro";
     private static final String BRANCH_ID = "branch-1";
@@ -63,7 +73,7 @@ class UsageAnalyticsControllerReportTest {
         iamContextFacade = mock(IamContextFacade.class);
         profilesContextFacade = mock(ProfilesContextFacade.class);
         controller = new UsageAnalyticsController(mock(UsageAnalyticsQueryService.class), reportQueryService, renderer,
-                gymContextFacade, iamContextFacade, profilesContextFacade);
+                gymContextFacade, iamContextFacade, profilesContextFacade, GYM_CLOCK);
         when(iamContextFacade.fetchUserIdByUsername(ADMIN_EMAIL)).thenReturn(Optional.of(42L));
         when(gymContextFacade.isGymOwnedByAdmin(GYM_ID, 42L)).thenReturn(true);
     }
@@ -71,7 +81,7 @@ class UsageAnalyticsControllerReportTest {
     @Test
     void ownerAdminDownloadsARealPdfWithAttachmentHeaders() {
         var realController = new UsageAnalyticsController(mock(UsageAnalyticsQueryService.class), reportQueryService,
-                new OpenPdfUsageReportRenderer(), gymContextFacade, iamContextFacade, profilesContextFacade);
+                new OpenPdfUsageReportRenderer(), gymContextFacade, iamContextFacade, profilesContextFacade, GYM_CLOCK);
         when(reportQueryService.handle(any(GetUsageReportQuery.class))).thenReturn(report("Gym Ñuñoa Central", null));
 
         var response = realController.getGymUsageReport(admin(), GYM_ID, FROM, TO);
@@ -114,8 +124,8 @@ class UsageAnalyticsControllerReportTest {
 
         var captor = ArgumentCaptor.forClass(GetUsageReportQuery.class);
         verify(reportQueryService).handle(captor.capture());
-        assertEquals(LocalDate.now(), captor.getValue().to());
-        assertEquals(LocalDate.now().minusDays(6), captor.getValue().from());
+        assertEquals(GYM_TODAY, captor.getValue().to());
+        assertEquals(GYM_TODAY.minusDays(6), captor.getValue().from());
     }
 
     @Test

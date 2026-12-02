@@ -7,6 +7,7 @@ import com.spottrack.platform.analytics.interfaces.rest.transform.RelocationInsi
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.shared.application.result.ApplicationError;
+import com.spottrack.platform.shared.application.time.GymClock;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
 import com.spottrack.platform.shared.interfaces.rest.transform.ErrorResponseAssembler;
 import io.swagger.v3.oas.annotations.Operation;
@@ -28,7 +29,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 
 /**
  * Cross-branch demand comparison to spot machines worth moving from idle branches to saturated ones.
@@ -39,18 +39,19 @@ import java.time.temporal.ChronoUnit;
 @RequestMapping(value = "/api/v1/usage-analytics", produces = MediaType.APPLICATION_JSON_VALUE)
 public class RelocationInsightsController {
 
-    private static final int MAX_RANGE_DAYS = 366;
-
     private final RelocationInsightsQueryService relocationInsightsQueryService;
     private final GymContextFacade gymContextFacade;
     private final IamContextFacade iamContextFacade;
+    private final GymClock gymClock;
 
     public RelocationInsightsController(RelocationInsightsQueryService relocationInsightsQueryService,
                                         GymContextFacade gymContextFacade,
-                                        IamContextFacade iamContextFacade) {
+                                        IamContextFacade iamContextFacade,
+                                        GymClock gymClock) {
         this.relocationInsightsQueryService = relocationInsightsQueryService;
         this.gymContextFacade = gymContextFacade;
         this.iamContextFacade = iamContextFacade;
+        this.gymClock = gymClock;
     }
 
     @Operation(
@@ -85,13 +86,11 @@ public class RelocationInsightsController {
         if (!isOwningAdmin(authentication, gymId)) {
             return ErrorResponseAssembler.toErrorResponseFromApplicationError(ApplicationError.forbidden("Gym", "gymId:" + gymId));
         }
-        var end = to != null ? to : LocalDate.now();
-        var start = from != null ? from : end.minusDays(6);
-        if (end.isBefore(start) || ChronoUnit.DAYS.between(start, end) >= MAX_RANGE_DAYS) {
-            return ErrorResponseAssembler.toErrorResponseFromApplicationError(ApplicationError.validationError(
-                    "dateRange", "from must be on or before to, spanning at most " + MAX_RANGE_DAYS + " days"));
+        var window = AnalyticsDateWindow.of(from, to, gymClock);
+        if (!window.isValid()) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(AnalyticsDateWindow.invalidRange());
         }
-        var insights = relocationInsightsQueryService.handle(new GetRelocationInsightsQuery(gymId, start, end));
+        var insights = relocationInsightsQueryService.handle(new GetRelocationInsightsQuery(gymId, window.start(), window.end()));
         return ResponseEntity.ok(RelocationInsightsResourceFromValueAssembler.toResourceFromValue(insights));
     }
 
