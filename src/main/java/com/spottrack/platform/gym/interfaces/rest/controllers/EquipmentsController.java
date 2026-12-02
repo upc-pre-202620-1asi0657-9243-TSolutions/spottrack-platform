@@ -5,6 +5,7 @@ import com.spottrack.platform.gym.application.queryservices.EquipmentQueryServic
 import com.spottrack.platform.gym.domain.model.aggregates.Equipment;
 import com.spottrack.platform.gym.domain.model.commands.DecomissionEquipment;
 import com.spottrack.platform.gym.domain.model.commands.MarkEquipmentOutOfService;
+import com.spottrack.platform.gym.domain.model.commands.UpdateEquipmentDetails;
 import com.spottrack.platform.gym.domain.model.queries.GetEquipmentById;
 import com.spottrack.platform.gym.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
@@ -150,6 +151,40 @@ public class EquipmentsController {
                             .body(EquipmentResourceFromEntityAssembler.toResourceFromEntity(s.value()));
             case Result.Failure<Equipment, ApplicationError> f ->
                     ResponseEntity.badRequest().body(f.error());
+        };
+    }
+
+    @PatchMapping("/{equipmentId}/details")
+    @PreAuthorize("hasRole('ADMIN')")
+    public ResponseEntity<?> updateEquipmentDetails(Authentication authentication,
+                                                    @PathVariable String equipmentId,
+                                                    @RequestBody UpdateEquipmentDetailsResource resource) {
+        var adminUserId = resolveAdminUserId(authentication);
+        if (adminUserId == 0L) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.notFound("Admin", authentication.getName()));
+        }
+        var ownershipError = checkEquipmentOwnership(equipmentId, adminUserId);
+        if (ownershipError.isPresent()) return ownershipError.get();
+        if (resource.zoneId() == null || resource.zoneId().isBlank()) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.validationError("Equipment", "equipment.command.updateEquipmentDetails.required"));
+        }
+        var targetZoneError = checkZoneOwnership(resource.zoneId(), adminUserId);
+        if (targetZoneError.isPresent()) return targetZoneError.get();
+        UpdateEquipmentDetails command;
+        try {
+            command = UpdateEquipmentDetailsCommandFromResourceAssembler.toCommandFromResource(equipmentId, resource);
+        } catch (IllegalArgumentException e) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.validationError("Equipment", e.getMessage()));
+        }
+        var result = commandService.handle(command);
+        return switch (result) {
+            case Result.Success<Equipment, ApplicationError> s ->
+                    ResponseEntity.ok(EquipmentResourceFromEntityAssembler.toResourceFromEntity(s.value()));
+            case Result.Failure<Equipment, ApplicationError> f ->
+                    ErrorResponseAssembler.toErrorResponseFromApplicationError(f.error());
         };
     }
 

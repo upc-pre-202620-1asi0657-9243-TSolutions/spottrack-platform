@@ -120,6 +120,22 @@ public class Equipment extends AbstractDomainAggregateRoot<Equipment> {
     }
 
     /**
+     * Corrects the descriptive data entered at registration. A decommissioned
+     * equipment is terminal, so its record is frozen like its status.
+     */
+    public void updateDetails(String equipmentName, String model, ManufacturerId manufacturerId,
+                              ZoneId zoneId, Money purchasePrice) {
+        if (this.status == EquipmentStatus.DECOMMISSIONED) {
+            throw new IllegalStateException("gym.error.equipment.decommissionedIsTerminal");
+        }
+        this.equipmentName = equipmentName.trim();
+        this.model = model.trim();
+        this.manufacturerId = manufacturerId;
+        this.purchasePrice = purchasePrice;
+        relocateEquipment(zoneId);
+    }
+
+    /**
      * Named distinctly from the Lombok-generated setMaintenanceThreshold(...) —
      * that plain setter is what the persistence assembler uses to reconstruct an
      * Equipment from a DB row, and must stay a no-side-effect field assignment.

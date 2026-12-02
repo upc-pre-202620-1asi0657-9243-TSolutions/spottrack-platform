@@ -105,6 +105,26 @@ public class EquipmentCommandServiceImpl implements EquipmentCommandService {
 
     @Transactional
     @Override
+    public Result<Equipment, ApplicationError> handle(UpdateEquipmentDetails command) {
+        try {
+            var found = equipmentRepository.findById(command.equipmentId());
+            if (found.isEmpty()) {
+                return Result.failure(ApplicationError.notFound("Equipment", command.equipmentId().uuid()));
+            }
+            var equipment = found.get();
+            equipment.updateDetails(command.equipmentName(), command.model(), command.manufacturerId(),
+                    command.zoneId(), command.purchasePrice());
+            equipmentRepository.save(equipment);
+            return Result.success(equipment);
+        } catch (IllegalArgumentException | IllegalStateException e) {
+            return Result.failure(ApplicationError.validationError("Equipment", e.getMessage()));
+        } catch (Exception e) {
+            return Result.failure(ApplicationError.unexpected("Equipment details update", e.getMessage()));
+        }
+    }
+
+    @Transactional
+    @Override
     public Result<Equipment, ApplicationError> handle(DecomissionEquipment command) {
         try {
             var found = equipmentRepository.findById(command.equipmentId());
