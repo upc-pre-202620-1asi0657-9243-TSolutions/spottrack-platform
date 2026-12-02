@@ -58,6 +58,8 @@ public class Reservation extends AbstractDomainAggregateRoot<Reservation> {
 
     private static final LocalTime LATEST_DERIVED_START = LocalTime.of(23, 58);
     private static final LocalTime LATEST_END = LocalTime.of(23, 59);
+    /** Longest booking accepted across midnight; anything longer is treated as a wrong interval. */
+    private static final java.time.Duration MAX_OVERNIGHT_SPAN = java.time.Duration.ofHours(3);
 
     protected Reservation() {}
 
@@ -82,13 +84,27 @@ public class Reservation extends AbstractDomainAggregateRoot<Reservation> {
     }
 
     private static TimeInterval resolveTimeInterval(InitiateExpressReservation command, LocalDateTime now, int holdMinutes) {
-        var start = command.startTime() != null
+        var start = minOf(command.startTime() != null
                 ? command.startTime().toLocalTime()
-                : minOf(now.toLocalTime().withSecond(0).withNano(0), LATEST_DERIVED_START);
+                : now.toLocalTime().withSecond(0).withNano(0), LATEST_DERIVED_START);
         var end = command.endTime() != null
                 ? command.endTime().toLocalTime()
                 : LocalTime.ofSecondOfDay(Math.min(start.toSecondOfDay() + holdMinutes * 60L, LATEST_END.toSecondOfDay()));
+        // The interval lives inside one gym day: a short booking that runs past midnight
+        // (e.g. 23:45-00:15) or past LATEST_END is kept until the end of the day. A longer
+        // "wrap" such as 21:00-20:00 is a wrong interval and TimeInterval still rejects it.
+        if (end.isAfter(LATEST_END) || crossesMidnight(start, end)) {
+            end = LATEST_END;
+        }
         return new TimeInterval(Time.valueOf(start), Time.valueOf(end));
+    }
+
+    private static boolean crossesMidnight(LocalTime start, LocalTime end) {
+        if (end.isAfter(start)) {
+            return false;
+        }
+        long spanSeconds = end.toSecondOfDay() + 24 * 3600L - start.toSecondOfDay();
+        return spanSeconds <= MAX_OVERNIGHT_SPAN.toSeconds();
     }
 
     private static LocalTime minOf(LocalTime a, LocalTime b) {

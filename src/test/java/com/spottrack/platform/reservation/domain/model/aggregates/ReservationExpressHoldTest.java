@@ -164,4 +164,35 @@ class ReservationExpressHoldTest {
         assertThrows(IllegalStateException.class, () -> reservation.startTimer(45, NOW.plusMinutes(10)));
         assertNull(reservation.getTimerExpiry());
     }
+
+    @Test
+    void bookingThatCrossesMidnightIsKeptUntilTheEndOfTheGymDay() {
+        var reservation = new Reservation(command(Time.valueOf("23:45:00"), Time.valueOf("00:15:00")), NOW, HOLD_MINUTES);
+
+        assertEquals(Time.valueOf("23:45:00"), reservation.getTimeInterval().startTime());
+        assertEquals(Time.valueOf("23:59:00"), reservation.getTimeInterval().endTime());
+    }
+
+    @Test
+    void bookingEndingAfterTheLastMinuteOfTheDayIsClamped() {
+        var reservation = new Reservation(command(Time.valueOf("23:40:00"), Time.valueOf("23:59:30")), NOW, HOLD_MINUTES);
+
+        assertEquals(Time.valueOf("23:59:00"), reservation.getTimeInterval().endTime());
+    }
+
+    @Test
+    void bookingStartingInTheLastMinuteStillHasAValidInterval() {
+        var reservation = new Reservation(command(Time.valueOf("23:59:10"), Time.valueOf("00:29:10")), NOW, HOLD_MINUTES);
+
+        assertEquals(Time.valueOf("23:58:00"), reservation.getTimeInterval().startTime());
+        assertEquals(Time.valueOf("23:59:00"), reservation.getTimeInterval().endTime());
+    }
+
+    @Test
+    void sameDayBookingKeepsTheRequestedTimes() {
+        var reservation = new Reservation(command(Time.valueOf("10:00:00"), Time.valueOf("10:30:00")), NOW, HOLD_MINUTES);
+
+        assertEquals(Time.valueOf("10:00:00"), reservation.getTimeInterval().startTime());
+        assertEquals(Time.valueOf("10:30:00"), reservation.getTimeInterval().endTime());
+    }
 }
