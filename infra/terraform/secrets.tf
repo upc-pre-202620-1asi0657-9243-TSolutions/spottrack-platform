@@ -11,6 +11,8 @@ resource "random_password" "generated" {
     mqtt-backend-password = 32
     # Admin account of the brokers' dynamic-security plugin (used only with mqtt_auth_mode = dynsec).
     mqtt-dynsec-admin-password = 32
+    # Shared with the IoT simulator: authenticates its device feed and keys the simulated sensors' MQTT passwords.
+    simulator-api-token = 48
   }
   length  = each.value
   special = false
