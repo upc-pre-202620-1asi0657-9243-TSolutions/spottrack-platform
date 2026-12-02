@@ -5,6 +5,7 @@ import com.spottrack.platform.gym.application.commandServices.GymCommandService;
 import com.spottrack.platform.gym.application.queryservices.EquipmentQueryService;
 import com.spottrack.platform.gym.application.queryservices.GymQueryService;
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.entities.BranchPersistenceEntity;
+import com.spottrack.platform.gym.infrastructure.persistence.jpa.entities.ZonePersistenceEntity;
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.BranchPersistenceRepository;
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.GymWhitelistPersistenceRepository;
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.ZonePersistenceRepository;
@@ -21,18 +22,20 @@ import static org.mockito.Mockito.when;
 class GymContextFacadeImplBranchesTest {
 
     private BranchPersistenceRepository branchRepository;
+    private ZonePersistenceRepository zoneRepository;
     private GymContextFacadeImpl facade;
 
     @BeforeEach
     void setUp() {
         branchRepository = mock(BranchPersistenceRepository.class);
+        zoneRepository = mock(ZonePersistenceRepository.class);
         facade = new GymContextFacadeImpl(
                 mock(EquipmentCommandService.class),
                 mock(EquipmentQueryService.class),
                 mock(GymCommandService.class),
                 mock(GymQueryService.class),
                 mock(GymWhitelistPersistenceRepository.class),
-                mock(ZonePersistenceRepository.class),
+                zoneRepository,
                 branchRepository);
     }
 
@@ -56,6 +59,35 @@ class GymContextFacadeImplBranchesTest {
         when(branchRepository.findByGymId("ghost")).thenReturn(List.of());
 
         assertTrue(facade.findBranchSnapshotsByGymId("ghost").isEmpty());
+    }
+
+    @Test
+    void findZoneSnapshotsByGymIdOnlyReadsTheZonesOfTheGymsBranches() {
+        when(branchRepository.findByGymId("gym-1")).thenReturn(List.of(
+                branch("b1", "gym-1", "San Isidro", null), branch("b2", "gym-1", "La Molina", null)));
+        when(zoneRepository.findByBranchIdIn(List.of("b1", "b2"))).thenReturn(List.of(zone("z1", "b1", "Cardio")));
+
+        var zones = facade.findZoneSnapshotsByGymId("gym-1");
+
+        assertEquals(1, zones.size());
+        assertEquals("z1", zones.get(0).zoneId());
+        assertEquals("b1", zones.get(0).branchId());
+        assertEquals("Cardio", zones.get(0).name());
+    }
+
+    @Test
+    void findZoneSnapshotsByGymIdIsEmptyForAGymWithoutBranches() {
+        when(branchRepository.findByGymId("ghost")).thenReturn(List.of());
+
+        assertTrue(facade.findZoneSnapshotsByGymId("ghost").isEmpty());
+    }
+
+    private static ZonePersistenceEntity zone(String zoneId, String branchId, String name) {
+        var entity = new ZonePersistenceEntity();
+        entity.setZoneId(zoneId);
+        entity.setBranchId(branchId);
+        entity.setName(name);
+        return entity;
     }
 
     private static BranchPersistenceEntity branch(String branchId, String gymId, String name, String address) {

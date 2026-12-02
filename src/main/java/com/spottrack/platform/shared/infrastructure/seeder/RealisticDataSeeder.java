@@ -2,19 +2,6 @@ package com.spottrack.platform.shared.infrastructure.seeder;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.SerializationFeature;
-import com.spottrack.platform.analytics.application.commandservices.ActivityReportCommandService;
-import com.spottrack.platform.analytics.application.commandservices.MaintenanceQuoteCommandService;
-import com.spottrack.platform.analytics.application.commandservices.ROIProjectionCommandService;
-import com.spottrack.platform.analytics.domain.model.commands.DetectHighDemandSlotCommand;
-import com.spottrack.platform.analytics.domain.model.commands.DetectLowDemandSlotCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RecommendTransferCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestADetailedMaintenanceQuoteCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestDowntimeCostCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestEarningsCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestPercentageComparisonCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestRoiCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestSparePartsCommand;
-import com.spottrack.platform.analytics.domain.repositories.ActivityReportRepository;
 import com.spottrack.platform.gym.application.commandServices.EquipmentCommandService;
 import com.spottrack.platform.gym.application.commandServices.GymCommandService;
 import com.spottrack.platform.gym.domain.model.commands.AddBranchCommand;
@@ -88,8 +75,8 @@ import java.util.UUID;
  * The simulation runs first, fully in memory and with a fixed random seed, and produces the
  * ground truth. Only then is it written through the real domain paths: usage arrives as
  * SessionTimeCalculatedAnalyticsIntegrationEvent (the same event monitoring publishes when a
- * session ends), maintenance goes through tickets, assignments and completion logs, and quotes
- * and ROI projections through their command services. The ground truth is written to
+ * session ends) and maintenance goes through tickets, assignments and completion logs. The
+ * ground truth is written to
  * target/realistic-seed-ground-truth.json for comparison with what the API and UI report.
  *
  * Run with: SPRING_PROFILES_ACTIVE=dev,seed-realistic
@@ -231,10 +218,6 @@ public class RealisticDataSeeder {
     private final GymCommandService gymCommandService;
     private final EquipmentCommandService equipmentCommandService;
     private final MaintenanceCommandService maintenanceCommandService;
-    private final MaintenanceQuoteCommandService maintenanceQuoteCommandService;
-    private final ActivityReportCommandService activityReportCommandService;
-    private final ActivityReportRepository activityReportRepository;
-    private final ROIProjectionCommandService roiProjectionCommandService;
     private final ApplicationEventPublisher eventPublisher;
     private final com.spottrack.platform.shared.application.time.GymClock gymClock;
 
@@ -248,10 +231,6 @@ public class RealisticDataSeeder {
                                GymCommandService gymCommandService,
                                EquipmentCommandService equipmentCommandService,
                                MaintenanceCommandService maintenanceCommandService,
-                               MaintenanceQuoteCommandService maintenanceQuoteCommandService,
-                               ActivityReportCommandService activityReportCommandService,
-                               ActivityReportRepository activityReportRepository,
-                               ROIProjectionCommandService roiProjectionCommandService,
                                ApplicationEventPublisher eventPublisher,
                                com.spottrack.platform.shared.application.time.GymClock gymClock,
                                SparePartCommandService sparePartCommandService) {
@@ -266,10 +245,6 @@ public class RealisticDataSeeder {
         this.gymCommandService = gymCommandService;
         this.equipmentCommandService = equipmentCommandService;
         this.maintenanceCommandService = maintenanceCommandService;
-        this.maintenanceQuoteCommandService = maintenanceQuoteCommandService;
-        this.activityReportCommandService = activityReportCommandService;
-        this.activityReportRepository = activityReportRepository;
-        this.roiProjectionCommandService = roiProjectionCommandService;
         this.eventPublisher = eventPublisher;
         this.gymClock = gymClock;
     }
@@ -297,9 +272,7 @@ public class RealisticDataSeeder {
             equipment.equipmentId = registerEquipment(equipment, zoneIds);
             sessions += publishUsage(equipment);
             persistMaintenance(equipment, technicianIds);
-            persistReportAdjustments(equipment);
         }
-        persistRoiProjections(fleet);
         seedSpareParts(fleet, layout, adminUserId);
         writeGroundTruth(fleet);
 
@@ -503,14 +476,6 @@ public class RealisticDataSeeder {
             var ticket = require(maintenanceCommandService.handle(new CreateTechnicalTicketCommand(
                     maintenance.getId().uuid(), priority, event.type())), "ticket");
 
-            if (event.type() == TicketType.CORRECTIVE) {
-                var quote = maintenanceQuoteCommandService.handle(new RequestADetailedMaintenanceQuoteCommand(
-                        e.equipmentId, event.laborCost(), "USD", "CORRECTIVE", e.model.partName(),
-                        event.partQuantity(), event.partUnitPrice()));
-                quote.ifPresent(q -> maintenanceQuoteCommandService.handle(q.getId(),
-                        new RequestSparePartsCommand(e.model.partName(), event.partQuantity(), event.partUnitPrice())));
-            }
-
             if (event.open() && !event.assigned()) continue;
             var technicianId = technicianIds.get(random.nextInt(technicianIds.size()));
             require(maintenanceCommandService.handle(new AssignTechnicalTicket(ticket.getTicketId(), technicianId)), "ticket assignment");
@@ -550,55 +515,6 @@ public class RealisticDataSeeder {
             require(sparePartCommandService.handle(new CreateSparePart(layout.gymId(), layout.branchIds().get(branchCode),
                     partName, stock, minimum, adminUserId)), "spare part " + partName);
         }));
-    }
-
-    /** Usage accumulates through the events; downtime and the 30-vs-30-day trend are set on the same report. */
-    private void persistReportAdjustments(SimEquipment e) {
-        var report = activityReportRepository.findByEquipmentId(e.equipmentId);
-        if (report.isEmpty()) {
-            log.warn("[RealisticDataSeeder] No activity report was created for {} (no usage?)", e.displayName);
-            return;
-        }
-        var reportId = report.get().getId();
-        activityReportCommandService.handle(reportId, new RequestDowntimeCostCommand(
-                (int) Math.round(e.downtimeMinutes), e.correctiveCount > 0 ? "Fallas y mantenimiento" : "Mantenimiento preventivo"));
-        activityReportCommandService.handle(reportId, new RequestPercentageComparisonCommand(e.percentageChange()));
-    }
-
-    private void persistRoiProjections(List<SimEquipment> fleet) {
-        for (var branch : BRANCHES) {
-            var units = fleet.stream().filter(e -> e.branch == branch).toList();
-            double usageHours = units.stream().mapToDouble(SimEquipment::usageMinutes).sum() / 60.0;
-            double downtimeMinutes = units.stream().mapToDouble(e -> e.downtimeMinutes).sum();
-            double earnings = usageHours * REVENUE_PER_USAGE_HOUR;
-            double maintenance = units.stream().mapToDouble(e -> e.laborCost + e.preventiveCost + e.sparePartsCost).sum();
-            double investment = units.stream().mapToDouble(e -> e.model.price()).sum();
-            double roi = round2((earnings - maintenance) / investment * 100);
-
-            var projection = roiProjectionCommandService.handle(new RequestRoiCommand(roi)).orElseThrow();
-            var id = projection.getId();
-            roiProjectionCommandService.handle(id, new RequestDowntimeCostCommand((int) Math.round(downtimeMinutes), branch.name()));
-            roiProjectionCommandService.handle(id, new RequestEarningsCommand(round2(earnings)));
-
-            double utilization = branchUtilization(units);
-            int estimatedUsers = (int) Math.round(units.stream().mapToInt(e -> e.sessionSeconds.size()).sum() / (double) SIM_DAYS);
-            if (utilization >= 0.40) {
-                roiProjectionCommandService.handle(id, new DetectHighDemandSlotCommand(branch.name() + " 18:00-21:00", estimatedUsers));
-            } else if (utilization < 0.25) {
-                roiProjectionCommandService.handle(id, new DetectLowDemandSlotCommand(branch.name() + " 10:00-16:00", estimatedUsers));
-            }
-            units.stream()
-                    .filter(e -> e.usageMinutes() / e.availableMinutes() < 0.10)
-                    .forEach(e -> roiProjectionCommandService.handle(id, new RecommendTransferCommand(
-                            "Trasladar " + e.displayName + " (uso " + Math.round(e.usageMinutes() / e.availableMinutes() * 100) + "%)",
-                            "Sede Miraflores / " + e.model.zone())));
-        }
-    }
-
-    private static double branchUtilization(List<SimEquipment> units) {
-        double used = units.stream().mapToDouble(SimEquipment::usageMinutes).sum();
-        double available = units.stream().mapToDouble(SimEquipment::availableMinutes).sum();
-        return available == 0 ? 0 : used / available;
     }
 
     // ── Ground truth ─────────────────────────────────────────────────────────

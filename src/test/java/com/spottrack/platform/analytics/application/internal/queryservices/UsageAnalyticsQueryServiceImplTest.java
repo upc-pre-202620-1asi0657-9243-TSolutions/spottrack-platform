@@ -77,7 +77,8 @@ class UsageAnalyticsQueryServiceImplTest {
         var b = usageOf(heatmap.equipment(), "B");
         assertEquals(90.0, a.activeMinutes());
         assertEquals(2, a.sessionCount());
-        assertEquals(9.4, a.utilizationRate());
+        // 60 of its 90 minutes fall inside opening hours: 60 / 960 opening minutes
+        assertEquals(6.3, a.utilizationRate(), "minutes after closing never inflate the utilization");
         assertEquals(1.0, a.heat());
         assertEquals(0.667, b.heat());
     }

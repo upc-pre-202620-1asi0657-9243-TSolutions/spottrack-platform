@@ -10,6 +10,7 @@ import com.spottrack.platform.analytics.interfaces.rest.resources.RelocationInsi
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
@@ -21,6 +22,10 @@ import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -34,6 +39,11 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class RelocationInsightsControllerTest {
+
+    /** 03:00 UTC on Dec 1st is still Nov 30th in Lima: the default window must end on the gym's day. */
+    private static final GymClock GYM_CLOCK = new GymClock(ZoneId.of("America/Lima"),
+            Clock.fixed(Instant.parse("2026-12-01T03:00:00Z"), ZoneOffset.UTC), () -> ZoneOffset.UTC);
+    private static final LocalDate GYM_TODAY = LocalDate.of(2026, 11, 30);
 
     private static final String GYM_ID = "gym-lima";
     private static final String ADMIN_EMAIL = "admin@mail.com";
@@ -49,7 +59,7 @@ class RelocationInsightsControllerTest {
         queryService = mock(RelocationInsightsQueryService.class);
         gymContextFacade = mock(GymContextFacade.class);
         var iamContextFacade = mock(IamContextFacade.class);
-        controller = new RelocationInsightsController(queryService, gymContextFacade, iamContextFacade);
+        controller = new RelocationInsightsController(queryService, gymContextFacade, iamContextFacade, GYM_CLOCK);
         when(iamContextFacade.fetchUserIdByUsername(ADMIN_EMAIL)).thenReturn(Optional.of(42L));
         when(gymContextFacade.isGymOwnedByAdmin(GYM_ID, 42L)).thenReturn(true);
         when(queryService.handle(any(GetRelocationInsightsQuery.class))).thenReturn(insights());
@@ -78,8 +88,8 @@ class RelocationInsightsControllerTest {
 
         var captor = ArgumentCaptor.forClass(GetRelocationInsightsQuery.class);
         verify(queryService).handle(captor.capture());
-        assertEquals(LocalDate.now(), captor.getValue().to());
-        assertEquals(LocalDate.now().minusDays(6), captor.getValue().from());
+        assertEquals(GYM_TODAY, captor.getValue().to());
+        assertEquals(GYM_TODAY.minusDays(6), captor.getValue().from());
     }
 
     @Test

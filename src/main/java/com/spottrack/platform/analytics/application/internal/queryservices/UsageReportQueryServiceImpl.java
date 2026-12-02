@@ -7,9 +7,9 @@ import com.spottrack.platform.analytics.domain.model.queries.GetUsageReportQuery
 import com.spottrack.platform.analytics.domain.model.valueobjects.UsageReport;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -18,11 +18,14 @@ public class UsageReportQueryServiceImpl implements UsageReportQueryService {
 
     private final UsageAnalyticsQueryService usageAnalyticsQueryService;
     private final GymContextFacade gymContextFacade;
+    private final GymClock gymClock;
 
     public UsageReportQueryServiceImpl(UsageAnalyticsQueryService usageAnalyticsQueryService,
-                                       GymContextFacade gymContextFacade) {
+                                       GymContextFacade gymContextFacade,
+                                       GymClock gymClock) {
         this.usageAnalyticsQueryService = usageAnalyticsQueryService;
         this.gymContextFacade = gymContextFacade;
+        this.gymClock = gymClock;
     }
 
     @Override
@@ -42,6 +45,6 @@ public class UsageReportQueryServiceImpl implements UsageReportQueryService {
         var branchName = query.branchId() != null
                 ? gymContextFacade.findBranchName(query.branchId()).orElse(null)
                 : null;
-        return new UsageReport(gymName, branchName, LocalDateTime.now(), heatmap, equipmentNames);
+        return new UsageReport(gymName, branchName, gymClock.nowInGym(), heatmap, equipmentNames);
     }
 }

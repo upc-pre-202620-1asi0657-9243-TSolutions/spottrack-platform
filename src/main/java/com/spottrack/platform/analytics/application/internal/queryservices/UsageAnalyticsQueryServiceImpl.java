@@ -34,6 +34,8 @@ import java.util.Map;
  *   <li>Occupancy % = minutes of use inside opening hours ÷ capacity.</li>
  *   <li>Hourly occupancy = the same ratio restricted to one hour of the day across every day.</li>
  *   <li>Hourly occupancy by day = the same ratio restricted to one hour of one day of the week.</li>
+ *   <li>Utilization of an equipment = its minutes of use inside opening hours ÷ the opening minutes of the window
+ *       (minutes outside opening hours still count as activity, but never inflate the rate).</li>
  *   <li>Heat = an equipment's minutes of use ÷ the busiest equipment's, so the map always
  *       spreads from cold to hot within the selected scope.</li>
  *   <li>Daily usage = minutes of use per day of the week, for the window and the one before it.</li>
@@ -150,11 +152,13 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
     private List<EquipmentUsage> equipmentUsage(List<EquipmentSnapshot> equipment, List<UsageSession> sessions,
                                                 LocalDateTime from, LocalDateTime to) {
         Map<String, Double> minutes = new HashMap<>();
+        Map<String, Double> openHoursMinutes = new HashMap<>();
         Map<String, Integer> counts = new HashMap<>();
         for (var session : sessions) {
             var within = overlapMinutes(session.getStartedAt(), session.getEndedAt(), from, to);
             if (within <= 0) continue;
             minutes.merge(session.getEquipmentId(), within, Double::sum);
+            openHoursMinutes.merge(session.getEquipmentId(), openHoursMinutesOf(session, from, to), Double::sum);
             counts.merge(session.getEquipmentId(), 1, Integer::sum);
         }
         var busiest = minutes.values().stream().mapToDouble(Double::doubleValue).max().orElse(0);
@@ -163,9 +167,11 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         return equipment.stream().map(e -> {
             var id = e.equipmentId();
             var used = minutes.getOrDefault(id, 0.0);
+            // Utilization compares like with like: minutes of use inside opening hours over opening minutes.
+            var usedWhileOpen = openHoursMinutes.getOrDefault(id, 0.0);
             return new EquipmentUsage(id, e.zoneId(),
                     round(used), counts.getOrDefault(id, 0),
-                    openMinutes > 0 ? round(Math.min(100, used / openMinutes * 100)) : 0,
+                    rate(usedWhileOpen, openMinutes),
                     busiest > 0 ? round(used / busiest, 3) : 0);
         }).toList();
     }
@@ -233,6 +239,17 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
             for (var slot = start.truncatedTo(ChronoUnit.HOURS); slot.isBefore(end); slot = slot.plusHours(1)) {
                 minutes[slot.getHour()] += overlapMinutes(slot, slot.plusHours(1), start, end);
             }
+        }
+        return minutes;
+    }
+
+    /** Minutes of the session that fall inside opening hours and inside [from, to). */
+    private double openHoursMinutesOf(UsageSession session, LocalDateTime from, LocalDateTime to) {
+        var start = max(session.getStartedAt(), from);
+        var end = min(session.getEndedAt(), to);
+        double minutes = 0;
+        for (var day = start.toLocalDate(); day.atStartOfDay().isBefore(end); day = day.plusDays(1)) {
+            minutes += overlapMinutes(openingOf(day), closingOf(day), start, end);
         }
         return minutes;
     }

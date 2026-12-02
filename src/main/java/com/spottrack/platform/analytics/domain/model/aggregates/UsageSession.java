@@ -7,16 +7,20 @@ import lombok.Setter;
 
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.UUID;
 
 /**
- * One finished period of real equipment use, as measured by its sensors.
- * ActivityReport only keeps a running total per equipment; this keeps each
- * session on the timeline so usage can be grouped by hour, day or zone.
+ * One finished period of real equipment use, as measured by its sensors. Every usage figure of the
+ * analytics context (occupancy, heat, utilization, the PDF report) is built from these sessions.
  */
 @Getter
 public class UsageSession extends AbstractDomainAggregateRoot<UsageSession> {
+
+    /**
+     * Longest session a sensor can report. Anything longer is a broken reading (a session that was never closed, or
+     * clocks out of sync) and would swamp every occupancy figure, so it is rejected instead of stored.
+     */
+    public static final Duration MAX_DURATION = Duration.ofHours(24);
 
     @Setter
     private Long id;
@@ -34,6 +38,9 @@ public class UsageSession extends AbstractDomainAggregateRoot<UsageSession> {
         if (startedAt == null || endedAt == null || endedAt.isBefore(startedAt)) {
             throw new IllegalArgumentException("A usage session needs a start before its end");
         }
+        if (Duration.between(startedAt, endedAt).compareTo(MAX_DURATION) > 0) {
+            throw new IllegalArgumentException("A usage session cannot last more than " + MAX_DURATION.toHours() + " hours");
+        }
         this.usageSessionId = new UsageSessionId(UUID.randomUUID().toString());
         this.sessionTrackerId = sessionTrackerId;
         this.equipmentId = equipmentId;
@@ -49,18 +56,5 @@ public class UsageSession extends AbstractDomainAggregateRoot<UsageSession> {
         this.equipmentId = equipmentId;
         this.startedAt = startedAt;
         this.endedAt = endedAt;
-    }
-
-    /** Minutes of this session that fall inside [from, to); zero when they don't overlap. */
-    public double minutesWithin(LocalDateTime from, LocalDateTime to) {
-        var start = startedAt.isAfter(from) ? startedAt : from;
-        var end = endedAt.isBefore(to) ? endedAt : to;
-        return end.isAfter(start) ? elapsed(start, end).toSeconds() / 60.0 : 0.0;
-    }
-
-    /** Elapsed time between two wall-clock readings, measured on the instant line of the system zone. */
-    private static Duration elapsed(LocalDateTime from, LocalDateTime to) {
-        var zone = ZoneId.systemDefault();
-        return Duration.between(from.atZone(zone).toInstant(), to.atZone(zone).toInstant());
     }
 }

@@ -7,10 +7,15 @@ import com.spottrack.platform.analytics.domain.model.valueobjects.UsageHeatmap;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.time.LocalDate;
 import java.util.List;
 import java.util.Optional;
@@ -40,7 +45,8 @@ class UsageReportQueryServiceImplTest {
     void setUp() {
         usageService = mock(UsageAnalyticsQueryService.class);
         gymContextFacade = mock(GymContextFacade.class);
-        service = new UsageReportQueryServiceImpl(usageService, gymContextFacade);
+        service = new UsageReportQueryServiceImpl(usageService, gymContextFacade,
+                new GymClock(ZoneId.of("America/Lima"), Clock.fixed(Instant.parse("2026-12-01T03:00:00Z"), ZoneOffset.UTC), () -> ZoneOffset.UTC));
         heatmap = new UsageHeatmap(FROM, TO, 6, 22, 1, 10, 5, null, 0, List.of(), List.of(), List.of(), 0, 0, List.of());
         when(usageService.handle(any(GetUsageHeatmapQuery.class))).thenReturn(heatmap);
         rower = new EquipmentSnapshot("rower-1", "Remo", "R-1", EquipmentStatus.AVAILABLE, "zone-1");
@@ -63,6 +69,13 @@ class UsageReportQueryServiceImplTest {
         assertEquals("Remo", report.equipmentNames().get(rower.equipmentId()));
         verify(gymContextFacade, never()).findBranchName(any());
         verify(gymContextFacade, never()).findEquipmentSnapshotsByBranchId(any());
+    }
+
+    @Test
+    void reportIsStampedWithTheGymsWallClockNotTheJvms() {
+        var report = service.handle(new GetUsageReportQuery("gym-1", null, FROM, TO));
+
+        assertEquals(java.time.LocalDateTime.of(2026, 11, 30, 22, 0), report.generatedAt());
     }
 
     @Test

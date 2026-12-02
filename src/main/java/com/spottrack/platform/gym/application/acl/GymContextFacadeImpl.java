@@ -23,6 +23,7 @@ import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.Zo
 import com.spottrack.platform.gym.interfaces.acl.BranchSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.gym.interfaces.acl.ZoneSnapshot;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
@@ -182,6 +183,17 @@ public class GymContextFacadeImpl implements GymContextFacade {
                 .toList();
     }
 
+    @Override
+    public List<ZoneSnapshot> findZoneSnapshotsByGymId(String gymId) {
+        var branchIds = branchPersistenceRepository.findByGymId(gymId).stream()
+                .map(branch -> branch.getBranchId())
+                .toList();
+        if (branchIds.isEmpty()) return List.of();
+        return zonePersistenceRepository.findByBranchIdIn(branchIds).stream()
+                .map(zone -> new ZoneSnapshot(zone.getZoneId(), zone.getBranchId(), zone.getName()))
+                .toList();
+    }
+
     private static List<EquipmentSnapshot> toSnapshots(List<Equipment> equipments) {
         return equipments.stream().map(GymContextFacadeImpl::toSnapshot).toList();
     }
@@ -193,6 +205,7 @@ public class GymContextFacadeImpl implements GymContextFacade {
                 equipment.getModel(),
                 equipment.getStatus(),
                 equipment.getZoneId() != null ? equipment.getZoneId().uuid() : null,
-                equipment.getMuscleGroup());
+                equipment.getMuscleGroup(),
+                equipment.getPurchasePrice());
     }
 }

@@ -11,6 +11,7 @@ import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
 import com.spottrack.platform.shared.application.result.ApplicationError;
+import com.spottrack.platform.shared.application.time.GymClock;
 import com.spottrack.platform.shared.interfaces.rest.resources.ErrorResource;
 import com.spottrack.platform.shared.interfaces.rest.transform.ErrorResponseAssembler;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,12 +37,11 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.text.Normalizer;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.Locale;
 
 /**
  * Occupancy and heat built from real sensor sessions. Dates are inclusive and
- * default to the last 7 days. Readable by the admin who owns the gym and by
+ * default to the last 7 days ending today on the gym's clock. Readable by the admin who owns the gym and by
  * clients associated with it, whether or not it is their active gym (the client map shows the heat).
  * The printable PDF report is restricted to the admin who owns the gym.
  */
@@ -50,27 +50,28 @@ import java.util.Locale;
 @RequestMapping(value = "/api/v1/usage-analytics", produces = MediaType.APPLICATION_JSON_VALUE)
 public class UsageAnalyticsController {
 
-    private static final int MAX_RANGE_DAYS = 366;
-
     private final UsageAnalyticsQueryService usageAnalyticsQueryService;
     private final UsageReportQueryService usageReportQueryService;
     private final UsageReportRenderer usageReportRenderer;
     private final GymContextFacade gymContextFacade;
     private final IamContextFacade iamContextFacade;
     private final ProfilesContextFacade profilesContextFacade;
+    private final GymClock gymClock;
 
     public UsageAnalyticsController(UsageAnalyticsQueryService usageAnalyticsQueryService,
                                     UsageReportQueryService usageReportQueryService,
                                     UsageReportRenderer usageReportRenderer,
                                     GymContextFacade gymContextFacade,
                                     IamContextFacade iamContextFacade,
-                                    ProfilesContextFacade profilesContextFacade) {
+                                    ProfilesContextFacade profilesContextFacade,
+                                    GymClock gymClock) {
         this.usageAnalyticsQueryService = usageAnalyticsQueryService;
         this.usageReportQueryService = usageReportQueryService;
         this.usageReportRenderer = usageReportRenderer;
         this.gymContextFacade = gymContextFacade;
         this.iamContextFacade = iamContextFacade;
         this.profilesContextFacade = profilesContextFacade;
+        this.gymClock = gymClock;
     }
 
     @Operation(
@@ -194,9 +195,9 @@ public class UsageAnalyticsController {
         if (!canReadGym(authentication, gymId)) {
             return ErrorResponseAssembler.toErrorResponseFromApplicationError(ApplicationError.forbidden("Gym", "gymId:" + gymId));
         }
-        var window = DateWindow.of(from, to);
+        var window = AnalyticsDateWindow.of(from, to, gymClock);
         if (!window.isValid()) {
-            return ErrorResponseAssembler.toErrorResponseFromApplicationError(invalidRange());
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(AnalyticsDateWindow.invalidRange());
         }
         var heatmap = usageAnalyticsQueryService.handle(new GetUsageHeatmapQuery(gymId, branchId, window.start(), window.end()));
         return ResponseEntity.ok(UsageHeatmapResourceFromValueAssembler.toResourceFromValue(heatmap));
@@ -207,9 +208,9 @@ public class UsageAnalyticsController {
         if (!isOwningAdmin(authentication, gymId)) {
             return jsonError(ApplicationError.forbidden("Gym", "gymId:" + gymId));
         }
-        var window = DateWindow.of(from, to);
+        var window = AnalyticsDateWindow.of(from, to, gymClock);
         if (!window.isValid()) {
-            return jsonError(invalidRange());
+            return jsonError(AnalyticsDateWindow.invalidRange());
         }
         var report = usageReportQueryService.handle(new GetUsageReportQuery(gymId, branchId, window.start(), window.end()));
         var pdf = usageReportRenderer.render(report);
@@ -229,12 +230,7 @@ public class UsageAnalyticsController {
         return ResponseEntity.status(response.getStatusCode()).contentType(MediaType.APPLICATION_JSON).body(response.getBody());
     }
 
-    private static ApplicationError invalidRange() {
-        return ApplicationError.validationError(
-                "dateRange", "from must be on or before to, spanning at most " + MAX_RANGE_DAYS + " days");
-    }
-
-    private static String fileName(String scopeName, DateWindow window) {
+    private static String fileName(String scopeName, AnalyticsDateWindow window) {
         var slug = trimDashes(Normalizer.normalize(scopeName == null ? "" : scopeName, Normalizer.Form.NFD)
                 .replaceAll("\\p{M}", "")
                 .replaceAll("[^A-Za-z0-9]+", "-"))
@@ -268,18 +264,6 @@ public class UsageAnalyticsController {
         }
         var adminUserId = iamContextFacade.fetchUserIdByUsername(authentication.getName()).orElse(0L);
         return gymContextFacade.isGymOwnedByAdmin(gymId, adminUserId);
-    }
-
-    private record DateWindow(LocalDate start, LocalDate end) {
-        static DateWindow of(LocalDate from, LocalDate to) {
-            var end = to != null ? to : LocalDate.now();
-            var start = from != null ? from : end.minusDays(6);
-            return new DateWindow(start, end);
-        }
-
-        boolean isValid() {
-            return !end.isBefore(start) && ChronoUnit.DAYS.between(start, end) < MAX_RANGE_DAYS;
-        }
     }
 
     private static boolean hasRole(Authentication authentication, String role) {
