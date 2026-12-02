@@ -23,6 +23,8 @@ public record MotionSensorResource(
         LocalDateTime lastSeenAt,
         @Schema(description = "Payload profile used to translate this sensor's MQTT signals; null means the default format",
                 nullable = true, example = "alt")
-        String payloadProfile
+        String payloadProfile,
+        @Schema(description = "Whether the sensor has an active QR pairing (PENDING or USED); the IoT simulator leaves paired sensors alone")
+        boolean paired
 ) {
 }

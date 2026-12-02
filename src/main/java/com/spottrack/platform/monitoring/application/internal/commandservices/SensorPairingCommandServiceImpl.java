@@ -10,6 +10,7 @@ import com.spottrack.platform.monitoring.domain.model.aggregates.SensorPairing;
 import com.spottrack.platform.monitoring.domain.model.commands.ExpireDueSensorPairingsCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.IssueSensorPairingCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.MarkSensorPairingUsedCommand;
+import com.spottrack.platform.monitoring.domain.model.commands.RevokeSensorPairingCommand;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.IssuedSensorPairing;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.MotionSensorId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.SensorPairingQrPayload;
@@ -173,6 +174,39 @@ public class SensorPairingCommandServiceImpl implements SensorPairingCommandServ
             return Result.success(expired);
         } catch (Exception e) {
             return Result.failure(ApplicationError.unexpected("Sensor pairing expiration", e.getMessage()));
+        }
+    }
+
+    @Override
+    public Result<Integer, ApplicationError> handle(RevokeSensorPairingCommand command) {
+        try {
+            var sensorId = new MotionSensorId(command.motionSensorId());
+            if (motionSensorRepository.findByMotionSensorId(sensorId).isEmpty()) {
+                return Result.failure(ApplicationError.notFound("MotionSensor", sensorId.uuid()));
+            }
+            var active = sensorPairingRepository.findActiveByMotionSensorId(sensorId);
+            if (active.isEmpty()) {
+                return Result.failure(ApplicationError.notFound("SensorPairing", sensorId.uuid()));
+            }
+            // The device loses access first: if the brokers fail, the pairing stays active and the call can be retried.
+            try {
+                brokerCredentialProvisioner.revoke(sensorId.uuid());
+            } catch (BrokerProvisioningException e) {
+                log.warn("Could not revoke the broker credential of device_id={}: {}", sensorId.uuid(), e.getMessage());
+                return Result.failure(ApplicationError.unexpected("Broker credential revocation", e.getMessage()));
+            }
+            transactionOperations.executeWithoutResult(status -> {
+                for (var pairing : active) {
+                    pairing.revoke();
+                    sensorPairingRepository.save(pairing);
+                }
+            });
+            log.info("Unpaired device_id={} ({} pairing(s) revoked)", sensorId.uuid(), active.size());
+            return Result.success(active.size());
+        } catch (IllegalArgumentException e) {
+            return Result.failure(ApplicationError.validationError("MotionSensor", e.getMessage()));
+        } catch (Exception e) {
+            return Result.failure(ApplicationError.unexpected("Sensor pairing revocation", e.getMessage()));
         }
     }
 

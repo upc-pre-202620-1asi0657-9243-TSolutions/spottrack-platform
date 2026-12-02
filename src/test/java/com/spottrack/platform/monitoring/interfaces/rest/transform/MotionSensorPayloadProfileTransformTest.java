@@ -32,7 +32,7 @@ class MotionSensorPayloadProfileTransformTest {
 
     @Test
     void resourceExposesTheProfileOfTheSensor() {
-        var resource = MotionSensorResourceFromEntity.toResourceFromEntity(sensorWith("vendor-x"), null);
+        var resource = MotionSensorResourceFromEntity.toResourceFromEntity(sensorWith("vendor-x"), null, false);
 
         assertEquals("vendor-x", resource.payloadProfile());
         assertEquals("dev-1", resource.motionSensorId());
@@ -41,7 +41,7 @@ class MotionSensorPayloadProfileTransformTest {
 
     @Test
     void resourceOfASensorWithoutProfileExposesNull() {
-        var resource = MotionSensorResourceFromEntity.toResourceFromEntity(sensorWith(null), null);
+        var resource = MotionSensorResourceFromEntity.toResourceFromEntity(sensorWith(null), null, false);
 
         assertNull(resource.payloadProfile());
     }

@@ -5,7 +5,7 @@ import com.spottrack.platform.monitoring.domain.model.aggregates.MotionSensor;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.MotionSensorResource;
 
 public class MotionSensorResourceFromEntity {
-    public static MotionSensorResource toResourceFromEntity(MotionSensor entity, EquipmentSnapshot equipment) {
+    public static MotionSensorResource toResourceFromEntity(MotionSensor entity, EquipmentSnapshot equipment, boolean paired) {
         return new MotionSensorResource(
                 entity.getId(),
                 entity.getMotionSensorId().uuid(),
@@ -17,7 +17,8 @@ public class MotionSensorResourceFromEntity {
                 entity.isOnline(),
                 entity.getLastStatusChangeAt(),
                 entity.getLastSeenAt(),
-                entity.getPayloadProfile()
+                entity.getPayloadProfile(),
+                paired
         );
     }
 }

@@ -10,6 +10,7 @@ import com.spottrack.platform.monitoring.domain.model.aggregates.SensorPairing;
 import com.spottrack.platform.monitoring.domain.model.commands.ExpireDueSensorPairingsCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.IssueSensorPairingCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.MarkSensorPairingUsedCommand;
+import com.spottrack.platform.monitoring.domain.model.commands.RevokeSensorPairingCommand;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.IssuedSensorPairing;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.MotionSensorId;
@@ -484,5 +485,58 @@ class SensorPairingCommandServiceImplTest {
 
         assertEquals(0, ((Result.Success<Integer, ApplicationError>) result).value());
         verify(provisioner, never()).revoke(anyString());
+    }
+
+    // --- unpairing ---
+
+    @Test
+    void unpairingRevokesTheBrokerCredentialAndEveryActivePairing() {
+        givenSensor();
+        var used = SensorPairing.issue(SENSOR, "hash", NOW.minusDays(1), TTL);
+        used.markUsed(NOW.minusDays(1).plusMinutes(1));
+        when(pairings.findActiveByMotionSensorId(SENSOR)).thenReturn(List.of(used));
+
+        var result = service.handle(new RevokeSensorPairingCommand(SENSOR_UUID));
+
+        assertEquals(1, ((Result.Success<Integer, ApplicationError>) result).value());
+        assertEquals(SensorPairingStatus.REVOKED, used.getStatus());
+        verify(provisioner).revoke(SENSOR_UUID);
+        verify(pairings).save(used);
+    }
+
+    @Test
+    void whenTheBrokersFailThePairingStaysActive() {
+        givenSensor();
+        var used = SensorPairing.issue(SENSOR, "hash", NOW.minusDays(1), TTL);
+        used.markUsed(NOW.minusDays(1).plusMinutes(1));
+        when(pairings.findActiveByMotionSensorId(SENSOR)).thenReturn(List.of(used));
+        doThrow(new BrokerProvisioningException("all brokers down")).when(provisioner).revoke(SENSOR_UUID);
+
+        var result = service.handle(new RevokeSensorPairingCommand(SENSOR_UUID));
+
+        assertEquals("UNEXPECTED_ERROR", errorOf(result).code());
+        assertEquals(SensorPairingStatus.USED, used.getStatus());
+        verify(pairings, never()).save(any());
+    }
+
+    @Test
+    void unpairingASensorWithoutAnActivePairingIsNotFoundAndNeverTouchesTheBrokers() {
+        givenSensor();
+        when(pairings.findActiveByMotionSensorId(SENSOR)).thenReturn(List.of());
+
+        var result = service.handle(new RevokeSensorPairingCommand(SENSOR_UUID));
+
+        assertEquals("SENSORPAIRING_NOT_FOUND", errorOf(result).code());
+        verifyNoInteractions(provisioner);
+    }
+
+    @Test
+    void unpairingAnUnknownSensorIsNotFound() {
+        when(sensors.findByMotionSensorId(SENSOR)).thenReturn(Optional.empty());
+
+        var result = service.handle(new RevokeSensorPairingCommand(SENSOR_UUID));
+
+        assertEquals("MOTIONSENSOR_NOT_FOUND", errorOf(result).code());
+        verifyNoInteractions(provisioner);
     }
 }
