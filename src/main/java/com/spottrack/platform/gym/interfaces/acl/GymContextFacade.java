@@ -75,4 +75,7 @@ public interface GymContextFacade {
 
     // Returns the branches of the given gym, empty if the gym has none or does not exist.
     List<BranchSnapshot> findBranchSnapshotsByGymId(String gymId);
+
+    // Returns the zones of every branch of the given gym, empty if the gym has none or does not exist.
+    List<ZoneSnapshot> findZoneSnapshotsByGymId(String gymId);
 }

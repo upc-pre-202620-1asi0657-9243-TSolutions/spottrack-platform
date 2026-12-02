@@ -18,10 +18,12 @@ import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.Gy
 import com.spottrack.platform.gym.infrastructure.persistence.jpa.repositories.ZonePersistenceRepository;
 import com.spottrack.platform.gym.interfaces.acl.BranchSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
+import com.spottrack.platform.shared.domain.model.valueobjects.Money;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
 
@@ -60,6 +62,16 @@ class GymContextFacadeImplSnapshotsTest {
 
         assertEquals(Optional.of(new EquipmentSnapshot("eq-1", "Treadmill", "T-100", EquipmentStatus.OCCUPIED, "zone-1")),
                 snapshot);
+    }
+
+    @Test
+    void findEquipmentSnapshotByIdCarriesThePurchasePrice() {
+        var equipment = equipment("eq-1", "Treadmill", "T-100", EquipmentStatus.AVAILABLE, new ZoneId("zone-1"));
+        when(equipment.getPurchasePrice()).thenReturn(new Money(new BigDecimal("4500.00"), "USD"));
+        when(equipmentQueryService.handle(any(GetEquipmentById.class))).thenReturn(Optional.of(equipment));
+
+        assertEquals(new Money(new BigDecimal("4500.00"), "USD"),
+                facade.findEquipmentSnapshotById("eq-1").orElseThrow().purchasePrice());
     }
 
     @Test
