@@ -14,7 +14,9 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.slf4j.LoggerFactory;
 
 import java.time.Duration;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -27,6 +29,8 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
     private static final String B3 = "ssl://10.0.0.3:8883";
     private static final String DEVICE = "066dd222-31ed-496a-bddf-e4711b0ee957";
     private static final String SECRET = "s3cr3t-Zk9x-pairing-secret";
+    private static final String OTHER = "1d4a7e0c-0000-4000-8000-000000000002";
+    private static final String OTHER_SECRET = "0th3r-Qm7w-simulated-secret";
 
     private final Logger rootLogger = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);
     private final ListAppender<ILoggingEvent> logs = new ListAppender<>();
@@ -90,50 +94,76 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
     }
 
     @Test
-    void provisionFailureOnTheSecondBrokerRollsBackTheFirst() {
-        brokers.failCommand(B2, "createClient", "Internal error.");
+    void provisionSucceedsWithTwoOfThreeBrokersDownAndReportsThem() {
+        brokers.failTransport(B2, () -> new DynsecTransportException("connect timed out"));
+        brokers.failTransport(B3, () -> new DynsecTransportException("connect timed out"));
+
+        provisioner.provision(DEVICE, SECRET);
+
+        assertEquals(SECRET, brokers.passwordOf(B1, DEVICE));
+        assertEquals("sensor", brokers.roleOf(B1, DEVICE));
+        var warning = logs.list.stream().filter(event -> event.getLevel() == Level.WARN)
+                .map(ILoggingEvent::getFormattedMessage).filter(message -> message.contains(DEVICE)).findFirst().orElseThrow();
+        assertTrue(warning.contains("1 of 3") && warning.contains(B2) && warning.contains(B3), warning);
+    }
+
+    @Test
+    void provisionFailsOnlyWhenEveryBrokerIsDown() {
+        for (var broker : List.of(B1, B2, B3)) {
+            brokers.failTransport(broker, () -> new DynsecTransportException("connect timed out"));
+        }
 
         var error = assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
 
-        assertTrue(error.getMessage().contains(B2));
+        assertTrue(error.getMessage().contains("on any broker"), error.getMessage());
+    }
+
+    @Test
+    void provisionFailingOnEveryBrokerRemovesWhatWasApplied() {
+        for (var broker : List.of(B1, B2, B3)) brokers.failCommand(broker, "addClientRole", "Internal error.");
+
+        assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+
         for (var broker : List.of(B1, B2, B3)) {
             assertFalse(brokers.hasClient(broker, DEVICE), "no broker may keep the account: " + broker);
         }
     }
 
     @Test
-    void rollbackIsAlsoSentToTheBrokerThatFailed() {
+    void aBrokerThatAnsweredWithAnErrorIsCleanedUpAndTheOthersKeepTheAccount() {
         brokers.failCommand(B2, "addClientRole", "Internal error.");
 
-        assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+        provisioner.provision(DEVICE, SECRET);
 
         var deletesToB2 = brokers.calls.stream()
                 .filter(call -> call.brokerUrl().equals(B2) && call.commands().size() == 1).count();
         assertEquals(1, deletesToB2);
         assertFalse(brokers.hasClient(B2, DEVICE));
+        assertTrue(brokers.hasClient(B1, DEVICE));
+        assertTrue(brokers.hasClient(B3, DEVICE));
     }
 
     @Test
-    void failedRollbackIsReportedInTheException() {
+    void anUnreachableBrokerIsNotRolledBack() {
         brokers.failTransport(B3, () -> new DynsecTransportException("no response"));
 
-        var error = assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+        provisioner.provision(DEVICE, SECRET);
 
-        assertTrue(error.getMessage().contains("may still exist on"));
-        assertFalse(brokers.hasClient(B1, DEVICE));
-        assertFalse(brokers.hasClient(B2, DEVICE));
+        assertTrue(brokers.hasClient(B1, DEVICE));
+        assertTrue(brokers.hasClient(B2, DEVICE));
+        assertEquals(0, brokers.calls.stream().filter(call -> call.commands().size() == 1).count());
     }
 
     @Test
-    void failedReissueLeavesTheDeviceWithoutCredentialNotWithAMixedOne() {
+    void failedReissueOnOneBrokerLeavesItWithoutCredentialNotWithTheOldOne() {
         provisioner.provision(DEVICE, "old-secret-value");
         brokers.failCommand(B2, "createClient", "Internal error.");
 
-        assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+        provisioner.provision(DEVICE, SECRET);
 
-        for (var broker : List.of(B1, B2, B3)) {
-            assertFalse(brokers.hasClient(broker, DEVICE));
-        }
+        assertEquals(SECRET, brokers.passwordOf(B1, DEVICE));
+        assertEquals(SECRET, brokers.passwordOf(B3, DEVICE));
+        assertFalse(brokers.hasClient(B2, DEVICE));
     }
 
     @Test
@@ -159,18 +189,17 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
     void transportErrorIsGivenUpAfterTheConfiguredAttempts() {
         brokers.failTransport(B2, () -> new DynsecTransportException("connect timed out"));
 
-        assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+        provisioner.provision(DEVICE, SECRET);
 
         var toB2 = brokers.calls.stream().filter(call -> call.brokerUrl().equals(B2)).count();
-        // 2 attempts to provision + 2 attempts to roll back
-        assertEquals(4, toB2);
+        assertEquals(2, toB2);
     }
 
     @Test
     void errorAnsweredByTheBrokerIsNotRetried() {
         brokers.failCommand(B1, "createClient", "Internal error.");
 
-        assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
+        provisioner.provision(DEVICE, SECRET);
 
         var provisionCallsToB1 = brokers.calls.stream()
                 .filter(call -> call.brokerUrl().equals(B1) && call.commands().size() == 3).count();
@@ -178,18 +207,98 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
     }
 
     @Test
-    void aBrokerThatNeverAnswersMakesProvisionFailWithinTheTotalTimeoutAndRollsBack() {
+    void aBrokerThatNeverAnswersDoesNotHoldProvisionBeyondTheTotalTimeout() {
         brokers.hang(B2);
         var impatient = provisionerWith(2, Duration.ofMillis(300));
 
         var start = System.nanoTime();
-        var error = assertThrows(BrokerProvisioningException.class, () -> impatient.provision(DEVICE, SECRET));
+        impatient.provision(DEVICE, SECRET);
         var elapsed = Duration.ofNanos(System.nanoTime() - start);
 
-        assertTrue(error.getMessage().contains("timed out"));
         assertTrue(elapsed.compareTo(Duration.ofSeconds(5)) < 0, "took " + elapsed);
+        assertTrue(brokers.hasClient(B1, DEVICE));
+        assertTrue(brokers.hasClient(B3, DEVICE));
+        assertTrue(logs.list.stream().anyMatch(event -> event.getFormattedMessage().contains(B2 + " (timed out)")));
+    }
+
+    // --- reconciliation ---
+
+    @Test
+    void ensureProvisionedCreatesOnlyTheAccountsABrokerMissed() {
+        provisioner.provision(DEVICE, SECRET);
+        provisioner.provision(OTHER, OTHER_SECRET);
+        brokers.forget(B2, DEVICE);
+        brokers.calls.clear();
+
+        provisioner.ensureProvisioned(Map.of(DEVICE, SECRET, OTHER, OTHER_SECRET));
+
+        assertEquals(SECRET, brokers.passwordOf(B2, DEVICE));
+        assertEquals("sensor", brokers.roleOf(B2, DEVICE));
+        var names = brokers.calls.stream().flatMap(call -> call.commands().stream()).map(DynsecCommand::name).toList();
+        assertFalse(names.contains("deleteClient"), "existing accounts must not be recreated: " + names);
+        var repairs = brokers.calls.stream().filter(call -> call.commands().stream().noneMatch(c -> c.name().equals("getClient"))).toList();
+        assertEquals(1, repairs.size());
+        assertEquals(B2, repairs.get(0).brokerUrl());
+        assertEquals(List.of("createClient", "addClientRole"), repairs.get(0).commands().stream().map(DynsecCommand::name).toList());
+    }
+
+    @Test
+    void ensureProvisionedOnlyLooksWhenEverythingIsInPlace() {
+        provisioner.provision(DEVICE, SECRET);
+        brokers.calls.clear();
+
+        provisioner.ensureProvisioned(Map.of(DEVICE, SECRET));
+
+        assertEquals(3, brokers.calls.size());
+        brokers.calls.forEach(call -> assertEquals(List.of("getClient"),
+                call.commands().stream().map(DynsecCommand::name).toList()));
+    }
+
+    @Test
+    void ensureProvisionedGivesBackAMissingRole() {
+        provisioner.provision(DEVICE, SECRET);
+        brokers.dropRole(B3, DEVICE);
+
+        provisioner.ensureProvisioned(Map.of(DEVICE, SECRET));
+
+        assertEquals("sensor", brokers.roleOf(B3, DEVICE));
+        assertEquals(SECRET, brokers.passwordOf(B3, DEVICE));
+    }
+
+    @Test
+    void ensureProvisionedToleratesBrokersThatAreDownAndFailsOnlyWhenAllAre() {
+        brokers.failTransport(B1, () -> new DynsecTransportException("connect timed out"));
+        brokers.failTransport(B2, () -> new DynsecTransportException("connect timed out"));
+
+        provisioner.ensureProvisioned(Map.of(DEVICE, SECRET));
+        assertTrue(brokers.hasClient(B3, DEVICE));
+
+        brokers.failTransport(B3, () -> new DynsecTransportException("connect timed out"));
+        assertThrows(BrokerProvisioningException.class, () -> provisioner.ensureProvisioned(Map.of(DEVICE, SECRET)));
+    }
+
+    @Test
+    void reprovisionOnRecreatesEveryAccountOnThatBrokerOnly() {
+        brokers.seedClient(B2, DEVICE, "stale-secret-value");
+        brokers.calls.clear();
+
+        provisioner.reprovisionOn(B2, Map.of(DEVICE, SECRET, OTHER, OTHER_SECRET));
+
+        assertEquals(1, brokers.calls.size());
+        assertEquals(B2, brokers.calls.get(0).brokerUrl());
+        assertEquals(6, brokers.calls.get(0).commands().size());
+        assertEquals(SECRET, brokers.passwordOf(B2, DEVICE));
+        assertEquals(OTHER_SECRET, brokers.passwordOf(B2, OTHER));
         assertFalse(brokers.hasClient(B1, DEVICE));
-        assertFalse(brokers.hasClient(B3, DEVICE));
+    }
+
+    @Test
+    void reprovisionOnIgnoresAnUnknownBrokerAndFailsOnAnUnreachableOne() {
+        provisioner.reprovisionOn("ssl://10.9.9.9:8883", Map.of(DEVICE, SECRET));
+        assertTrue(brokers.calls.isEmpty());
+
+        brokers.failTransport(B1, () -> new DynsecTransportException("connect timed out"));
+        assertThrows(BrokerProvisioningException.class, () -> provisioner.reprovisionOn(B1, Map.of(DEVICE, SECRET)));
     }
 
     @Test
@@ -260,14 +369,24 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
     void theSecretNeverAppearsInLogsExceptionsOrToString() {
         brokers.failCommand(B2, "createClient", "Internal error.");
         brokers.failTransport(B3, () -> new DynsecTransportException("no response"));
-
-        var error = assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET));
-        brokers.stopFailingTransport(B3);
+        provisioner.provision(DEVICE, SECRET); // partial success, WARN
+        brokers.failTransport(B1, () -> new DynsecTransportException("no response"));
+        brokers.failTransport(B2, () -> new DynsecTransportException("no response"));
+        var errors = new ArrayList<BrokerProvisioningException>();
+        errors.add(assertThrows(BrokerProvisioningException.class, () -> provisioner.provision(DEVICE, SECRET)));
+        errors.add(assertThrows(BrokerProvisioningException.class,
+                () -> provisioner.ensureProvisioned(Map.of(DEVICE, SECRET))));
+        errors.add(assertThrows(BrokerProvisioningException.class,
+                () -> provisioner.reprovisionOn(B1, Map.of(DEVICE, SECRET))));
+        List.of(B1, B2, B3).forEach(brokers::stopFailingTransport);
         brokers.clearCommandFailures();
         provisioner.provision(DEVICE, SECRET);
+        brokers.forget(B2, DEVICE);
+        provisioner.ensureProvisioned(Map.of(DEVICE, SECRET));
+        provisioner.reprovisionOn(B3, Map.of(DEVICE, SECRET));
         provisioner.revoke(DEVICE);
 
-        assertFalse(error.getMessage().contains(SECRET));
+        errors.forEach(error -> assertFalse(error.getMessage().contains(SECRET), error.getMessage()));
         assertFalse(DynsecCommand.createClient(DEVICE, SECRET).toString().contains(SECRET));
         for (var event : logs.list) {
             assertFalse(event.getFormattedMessage().contains(SECRET), event.getFormattedMessage());
@@ -275,6 +394,6 @@ class DynamicSecurityBrokerCredentialProvisionerTest {
                 assertFalse(ThrowableProxyUtil.asString(event.getThrowableProxy()).contains(SECRET));
             }
         }
-        assertFalse(logs.list.isEmpty());
+        assertTrue(logs.list.stream().anyMatch(event -> event.getLevel() == Level.WARN));
     }
 }

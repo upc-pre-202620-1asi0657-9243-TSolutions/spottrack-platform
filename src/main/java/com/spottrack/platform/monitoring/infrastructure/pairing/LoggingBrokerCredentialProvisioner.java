@@ -6,6 +6,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 
+import java.util.Map;
+
 /** Does not touch any broker: it only logs the device id, never the secret. */
 @Component(BrokerCredentialProvisioner.BEAN_NAME)
 @ConditionalOnProperty(name = "pairing.provisioner.mode", havingValue = "noop", matchIfMissing = true)
@@ -20,5 +22,15 @@ public class LoggingBrokerCredentialProvisioner implements BrokerCredentialProvi
     @Override
     public void revoke(String deviceId) {
         log.info("[noop provisioner] broker credential NOT removed for device_id={}", deviceId);
+    }
+
+    @Override
+    public void ensureProvisioned(Map<String, String> secretsByDeviceId) {
+        log.debug("[noop provisioner] {} broker credential(s) NOT reconciled", secretsByDeviceId.size());
+    }
+
+    @Override
+    public void reprovisionOn(String broker, Map<String, String> secretsByDeviceId) {
+        log.debug("[noop provisioner] {} broker credential(s) NOT re-provisioned on {}", secretsByDeviceId.size(), broker);
     }
 }

@@ -14,6 +14,10 @@ record DynsecCommand(String name, Map<String, Object> arguments) {
         return new DynsecCommand("deleteClient", Map.of("username", username));
     }
 
+    static DynsecCommand getClient(String username) {
+        return new DynsecCommand("getClient", Map.of("username", username));
+    }
+
     static DynsecCommand createClient(String username, String password) {
         return new DynsecCommand("createClient", Map.of("username", username, "password", password));
     }

@@ -128,7 +128,12 @@ class PahoDynsecBrokerClient implements DynsecBrokerClient {
         for (var response : responses) {
             if (!response.path("correlationData").asString("").startsWith(requestId + ":")) return Optional.empty();
             var error = response.hasNonNull("error") ? response.path("error").asString() : null;
-            results.add(new DynsecResult(response.path("command").asString(""), error));
+            var roles = new ArrayList<String>();
+            for (var role : response.path("data").path("client").path("roles")) {
+                var name = role.path("rolename").asString("");
+                if (!name.isEmpty()) roles.add(name);
+            }
+            results.add(new DynsecResult(response.path("command").asString(""), error, roles));
         }
         return Optional.of(results);
     }
