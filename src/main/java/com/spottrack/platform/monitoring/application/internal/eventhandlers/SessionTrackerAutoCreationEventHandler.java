@@ -17,7 +17,7 @@ import java.util.UUID;
  * A session tracker's whole reason to exist is to measure usage of a booked
  * equipment, so it's born the moment the reservation is: no manual creation
  * form needed. Activity starts at zero and is filled in as sensors capture
- * real movement (see CameraSensorController/MotionSensorController capture-motion).
+ * real movement (see SensorSignalListener).
  *
  * Creating it eagerly here (rather than waiting for the first sensor reading)
  * is what links the tracker to the reservationId — a sensor reading alone only

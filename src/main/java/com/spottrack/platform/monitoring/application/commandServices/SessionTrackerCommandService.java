@@ -9,7 +9,6 @@ public interface SessionTrackerCommandService {
     Result<SessionTracker, ApplicationError> handle(VerifyUsageSessionCommand command);
     Result<SessionTracker, ApplicationError> handle(CreateSessionTrackerCommand command);
     Result<SessionTracker, ApplicationError> handle(MotionSensorCaptureCommand command);
-    Result<SessionTracker, ApplicationError> handle(CameraCaptureMotionCommand command);
     Result<SessionTracker, ApplicationError> handle(EndUsageSessionCommand command);
     Result<SessionTracker, ApplicationError> handle(CalculateSessionTimeCommand command);
     Result<Void, ApplicationError> handle(DeleteSessionTrackerCommand command);

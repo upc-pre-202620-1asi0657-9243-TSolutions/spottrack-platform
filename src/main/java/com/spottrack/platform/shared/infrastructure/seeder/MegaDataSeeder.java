@@ -62,10 +62,8 @@ import com.spottrack.platform.membership.domain.model.valueobjects.PaymentStatus
 import com.spottrack.platform.membership.domain.repositories.MembershipRepository;
 import com.spottrack.platform.membership.domain.repositories.PaymentRepository;
 import com.spottrack.platform.monitoring.application.commandServices.AnomalyCommandService;
-import com.spottrack.platform.monitoring.application.commandServices.CameraSensorCommandService;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
 import com.spottrack.platform.monitoring.domain.model.commands.MarkMotionSensorDisconnectedCommand;
-import com.spottrack.platform.monitoring.domain.model.commands.RegisterCameraSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.RegisterMotionSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.ReportAnomalyCommand;
 import com.spottrack.platform.monitoring.interfaces.events.SessionTimeCalculatedAnalyticsIntegrationEvent;
@@ -135,7 +133,7 @@ import java.util.function.Supplier;
  * Opt-in "mega" seeder (profile "seed-mega") that fills every bounded context with a large,
  * varied and deterministic data set for local development: six gym chains whose admins sit in
  * every membership state (active, upgraded, cancellation scheduled, downgrade pending, suspended,
- * expired), ~150 pieces of equipment with motion/camera sensors and usage history, maintenance
+ * expired), ~150 pieces of equipment with motion sensors and usage history, maintenance
  * tickets in every kanban column, alerts (open and resolved), ~120 clients spread across gyms,
  * reservation history plus live reservations, and routines with completed, missed and in-progress
  * sessions.
@@ -302,7 +300,6 @@ public class MegaDataSeeder {
     private final GymCommandService gymCommandService;
     private final EquipmentCommandService equipmentCommandService;
     private final MotionSensorCommandService motionSensorCommandService;
-    private final CameraSensorCommandService cameraSensorCommandService;
     private final AnomalyCommandService anomalyCommandService;
     private final MaintenanceCommandService maintenanceCommandService;
     private final MaintenanceQuoteCommandService maintenanceQuoteCommandService;
@@ -332,7 +329,6 @@ public class MegaDataSeeder {
                           GymCommandService gymCommandService,
                           EquipmentCommandService equipmentCommandService,
                           MotionSensorCommandService motionSensorCommandService,
-                          CameraSensorCommandService cameraSensorCommandService,
                           AnomalyCommandService anomalyCommandService,
                           MaintenanceCommandService maintenanceCommandService,
                           MaintenanceQuoteCommandService maintenanceQuoteCommandService,
@@ -361,7 +357,6 @@ public class MegaDataSeeder {
         this.gymCommandService = gymCommandService;
         this.equipmentCommandService = equipmentCommandService;
         this.motionSensorCommandService = motionSensorCommandService;
-        this.cameraSensorCommandService = cameraSensorCommandService;
         this.anomalyCommandService = anomalyCommandService;
         this.maintenanceCommandService = maintenanceCommandService;
         this.maintenanceQuoteCommandService = maintenanceQuoteCommandService;
@@ -531,10 +526,6 @@ public class MegaDataSeeder {
     private void seedSensors(SeededEquipment e) {
         soft("motion sensor", () -> motionSensorCommandService.handle(new RegisterMotionSensorCommand(e.id, null)));
         count("motionSensors");
-        if (e.machine.zone().equals("Cardio") || e.machine.zone().equals("Funcional")) {
-            soft("camera sensor", () -> cameraSensorCommandService.handle(new RegisterCameraSensorCommand(e.id)));
-            count("cameraSensors");
-        }
     }
 
     /** Same integration event monitoring publishes when a session ends; analytics builds the activity report from it. */

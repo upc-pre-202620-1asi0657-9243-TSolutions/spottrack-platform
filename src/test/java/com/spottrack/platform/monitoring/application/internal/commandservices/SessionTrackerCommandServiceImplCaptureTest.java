@@ -3,7 +3,6 @@ package com.spottrack.platform.monitoring.application.internal.commandservices;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.monitoring.domain.model.aggregates.SessionTracker;
-import com.spottrack.platform.monitoring.domain.model.commands.CameraCaptureMotionCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.MotionSensorCaptureCommand;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.monitoring.domain.repositories.SessionTrackerRepository;
@@ -48,20 +47,20 @@ class SessionTrackerCommandServiceImplCaptureTest {
     }
 
     @Test
-    void cameraMotionOnReservedEquipmentLeavesItsStatusAlone() {
+    void sensorMotionOnReservedEquipmentLeavesItsStatusAlone() {
         when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.of(snapshot(EquipmentStatus.RESERVED)));
 
-        var result = service.handle(new CameraCaptureMotionCommand(EQUIPMENT, true));
+        var result = service.handle(new MotionSensorCaptureCommand(EQUIPMENT, true));
 
         assertTrue(result.isSuccess());
         verify(gymContextFacade, never()).updateEquipmentStatus(any(), any());
     }
 
     @Test
-    void cameraMotionOnUnknownEquipmentIsNotFound() {
+    void sensorMotionOnUnknownEquipmentIsNotFound() {
         when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.empty());
 
-        assertTrue(service.handle(new CameraCaptureMotionCommand(EQUIPMENT, true)).isFailure());
+        assertTrue(service.handle(new MotionSensorCaptureCommand(EQUIPMENT, true)).isFailure());
         verify(repository, never()).save(any());
     }
 

@@ -58,7 +58,6 @@ public class WebSecurityConfiguration {
                                 "/api/v1/authentication/forgot-password",
                                 "/api/v1/authentication/forgot-password/verify",
                                 "/api/v1/webhooks/**",
-                                "/api/v1/monitoring/camera-sensors/**",
                                 "/api/v1/monitoring/motion-sensors/**",
                                 "/api/v1/register-business",
                                 "/swagger-ui/**",
