@@ -5,6 +5,7 @@ import com.spottrack.platform.shared.domain.model.aggregates.AbstractDomainAggre
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.UUID;
 
@@ -14,6 +15,12 @@ import java.util.UUID;
  */
 @Getter
 public class UsageSession extends AbstractDomainAggregateRoot<UsageSession> {
+
+    /**
+     * Longest session a sensor can report. Anything longer is a broken reading (a session that was never closed, or
+     * clocks out of sync) and would swamp every occupancy figure, so it is rejected instead of stored.
+     */
+    public static final Duration MAX_DURATION = Duration.ofHours(24);
 
     @Setter
     private Long id;
@@ -30,6 +37,9 @@ public class UsageSession extends AbstractDomainAggregateRoot<UsageSession> {
         }
         if (startedAt == null || endedAt == null || endedAt.isBefore(startedAt)) {
             throw new IllegalArgumentException("A usage session needs a start before its end");
+        }
+        if (Duration.between(startedAt, endedAt).compareTo(MAX_DURATION) > 0) {
+            throw new IllegalArgumentException("A usage session cannot last more than " + MAX_DURATION.toHours() + " hours");
         }
         this.usageSessionId = new UsageSessionId(UUID.randomUUID().toString());
         this.sessionTrackerId = sessionTrackerId;
