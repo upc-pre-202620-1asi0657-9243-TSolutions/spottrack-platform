@@ -15,5 +15,7 @@ public interface SensorPairingPersistenceRepository extends JpaRepository<Sensor
     List<SensorPairingPersistenceEntity> findByMotionSensorIdAndStatusIn(MotionSensorId motionSensorId,
                                                                          Collection<SensorPairingStatus> statuses);
 
+    List<SensorPairingPersistenceEntity> findByStatusIn(Collection<SensorPairingStatus> statuses);
+
     List<SensorPairingPersistenceEntity> findByStatusAndExpiresAtBefore(SensorPairingStatus status, LocalDateTime threshold);
 }

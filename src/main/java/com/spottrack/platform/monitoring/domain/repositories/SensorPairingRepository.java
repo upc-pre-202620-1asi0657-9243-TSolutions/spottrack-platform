@@ -15,4 +15,7 @@ public interface SensorPairingRepository {
     List<SensorPairing> findActiveByMotionSensorId(MotionSensorId motionSensorId);
 
     List<SensorPairing> findPendingExpiredBefore(LocalDateTime now);
+
+    /** Every pairing whose secret is still a live credential (PENDING or USED), across all sensors. */
+    List<SensorPairing> findAllActive();
 }
