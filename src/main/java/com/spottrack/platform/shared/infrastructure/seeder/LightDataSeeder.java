@@ -1,19 +1,5 @@
 package com.spottrack.platform.shared.infrastructure.seeder;
 
-import com.spottrack.platform.analytics.application.commandservices.ActivityReportCommandService;
-import com.spottrack.platform.analytics.application.commandservices.MaintenanceQuoteCommandService;
-import com.spottrack.platform.analytics.application.commandservices.ROIProjectionCommandService;
-import com.spottrack.platform.analytics.domain.model.commands.DetectHighDemandSlotCommand;
-import com.spottrack.platform.analytics.domain.model.commands.DetectLowDemandSlotCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RecommendTransferCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestADetailedMaintenanceQuoteCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestDowntimeCostCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestEarningsCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestPercentageComparisonCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestPreventiveCostCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestRoiCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestSparePartsCommand;
-import com.spottrack.platform.analytics.domain.repositories.ActivityReportRepository;
 import com.spottrack.platform.gym.application.commandServices.EquipmentCommandService;
 import com.spottrack.platform.gym.application.commandServices.GymCommandService;
 import com.spottrack.platform.gym.domain.model.commands.AddBranchCommand;
@@ -237,7 +223,6 @@ public class LightDataSeeder {
         String branchName;
         Machine machine;
         double usageMinutes;
-        int downtimeMinutes;
         boolean touchedByMaintenance;
     }
 
@@ -274,10 +259,6 @@ public class LightDataSeeder {
     private final AnomalyCommandService anomalyCommandService;
     private final MaintenanceCommandService maintenanceCommandService;
     private final SparePartCommandService sparePartCommandService;
-    private final MaintenanceQuoteCommandService maintenanceQuoteCommandService;
-    private final ActivityReportCommandService activityReportCommandService;
-    private final ActivityReportRepository activityReportRepository;
-    private final ROIProjectionCommandService roiProjectionCommandService;
     private final AlertCommandService alertCommandService;
     private final AlertQueryService alertQueryService;
     private final ReservationCommandService reservationCommandService;
@@ -303,10 +284,6 @@ public class LightDataSeeder {
                            AnomalyCommandService anomalyCommandService,
                            MaintenanceCommandService maintenanceCommandService,
                            SparePartCommandService sparePartCommandService,
-                           MaintenanceQuoteCommandService maintenanceQuoteCommandService,
-                           ActivityReportCommandService activityReportCommandService,
-                           ActivityReportRepository activityReportRepository,
-                           ROIProjectionCommandService roiProjectionCommandService,
                            AlertCommandService alertCommandService,
                            AlertQueryService alertQueryService,
                            ReservationCommandService reservationCommandService,
@@ -331,10 +308,6 @@ public class LightDataSeeder {
         this.anomalyCommandService = anomalyCommandService;
         this.maintenanceCommandService = maintenanceCommandService;
         this.sparePartCommandService = sparePartCommandService;
-        this.maintenanceQuoteCommandService = maintenanceQuoteCommandService;
-        this.activityReportCommandService = activityReportCommandService;
-        this.activityReportRepository = activityReportRepository;
-        this.roiProjectionCommandService = roiProjectionCommandService;
         this.alertCommandService = alertCommandService;
         this.alertQueryService = alertQueryService;
         this.reservationCommandService = reservationCommandService;
@@ -364,8 +337,6 @@ public class LightDataSeeder {
                 seedUsage(equipment);
                 seedMaintenance(gym, equipment);
             }
-            for (var equipment : gym.equipment) adjustActivityReport(equipment);
-            seedRoiProjections(gym, spec);
             seedIncidents(gym);
             seedClients(gym, spec);
             gyms.add(gym);
@@ -519,7 +490,6 @@ public class LightDataSeeder {
             soft("decommission", () -> equipmentCommandService.handle(new DecomissionEquipment(
                     new com.spottrack.platform.gym.domain.model.valueobjects.EquipmentId(e.id), EquipmentStatus.DECOMMISSIONED)));
             e.touchedByMaintenance = true;
-            e.downtimeMinutes += 7 * 16 * 60;
             count("decommissioned");
         }
     }
@@ -535,19 +505,6 @@ public class LightDataSeeder {
 
         double labor = Math.round((type == TicketType.PREVENTIVE ? 40 + random.nextDouble() * 35 : 80 + random.nextDouble() * 160) * 100) / 100.0;
         int partsUsed = type == TicketType.CORRECTIVE ? 1 + random.nextInt(e.machine.partPrice() > 150 ? 1 : 2) : 0;
-        if (type == TicketType.CORRECTIVE) {
-            maintenanceQuoteCommandService.handle(new RequestADetailedMaintenanceQuoteCommand(
-                    e.id, labor, "USD", "CORRECTIVE", e.machine.partName(), partsUsed, e.machine.partPrice()))
-                    .ifPresent(q -> maintenanceQuoteCommandService.handle(q.getId(),
-                            new RequestSparePartsCommand(e.machine.partName(), partsUsed, e.machine.partPrice())));
-            e.downtimeMinutes += 240 + random.nextInt(2400);
-        } else {
-            maintenanceQuoteCommandService.handle(new RequestADetailedMaintenanceQuoteCommand(e.id, labor, "USD", "PREVENTIVE", "n/a", 1, 0.0))
-                    .ifPresent(q -> maintenanceQuoteCommandService.handle(q.getId(), new RequestPreventiveCostCommand(labor, "USD")));
-            e.downtimeMinutes += 120;
-        }
-        count("quotes");
-
         if (stage == Stage.OPEN) return;
         var technicianId = gym.technicianIds.get(random.nextInt(gym.technicianIds.size()));
         require(maintenanceCommandService.handle(new AssignTechnicalTicket(ticket.getTicketId(), technicianId)), "ticket assignment");
@@ -568,42 +525,6 @@ public class LightDataSeeder {
                         : "Reemplazo de " + e.machine.partName().toLowerCase() + " y prueba de funcionamiento",
                 BigDecimal.valueOf(labor))), "maintenance completion");
         require(maintenanceCommandService.handle(new CompleteMaintenance(ticket.getTicketId())), "ticket resolution");
-    }
-
-    private void adjustActivityReport(SeededEquipment e) {
-        var report = activityReportRepository.findByEquipmentId(e.id);
-        if (report.isEmpty()) return;
-        var reportId = report.get().getId();
-        if (e.downtimeMinutes > 0) {
-            activityReportCommandService.handle(reportId, new RequestDowntimeCostCommand(e.downtimeMinutes,
-                    e.touchedByMaintenance ? "Fallas y mantenimiento" : "Sin incidencias"));
-        }
-        activityReportCommandService.handle(reportId, new RequestPercentageComparisonCommand(
-                Math.round((random.nextGaussian() * 15) * 10) / 10.0));
-        count("activityReports");
-    }
-
-    private void seedRoiProjections(SeededGym gym, AdminSpec spec) {
-        for (var branch : spec.branches()) {
-            var units = gym.equipment.stream().filter(e -> e.branchName.equals(branch.name())).toList();
-            double usageHours = units.stream().mapToDouble(e -> e.usageMinutes).sum() / 60.0;
-            double earnings = Math.round(usageHours * 1.8 * 30 * 100) / 100.0;
-            double investment = units.stream().mapToDouble(e -> e.machine.price()).sum();
-            double roi = Math.round((earnings - investment * 0.02) / investment * 10000) / 100.0;
-            var projection = roiProjectionCommandService.handle(new RequestRoiCommand(roi));
-            if (projection.isEmpty()) continue;
-            var id = projection.get().getId();
-            roiProjectionCommandService.handle(id, new RequestDowntimeCostCommand(units.stream().mapToInt(e -> e.downtimeMinutes).sum(), branch.name()));
-            roiProjectionCommandService.handle(id, new RequestEarningsCommand(earnings));
-            if (branch.size() >= 1.0) {
-                roiProjectionCommandService.handle(id, new DetectHighDemandSlotCommand(branch.name() + " 18:00-21:00", (int) (40 * branch.size())));
-            } else {
-                roiProjectionCommandService.handle(id, new DetectLowDemandSlotCommand(branch.name() + " 10:00-16:00", (int) (12 * branch.size())));
-                units.stream().min((a, b) -> Double.compare(a.usageMinutes, b.usageMinutes)).ifPresent(idle ->
-                        roiProjectionCommandService.handle(id, new RecommendTransferCommand("Trasladar " + idle.name, spec.branches().get(0).name())));
-            }
-            count("roiProjections");
-        }
     }
 
     /** Anomaly reports raise CRITICAL alerts, sensor disconnections and past-due thresholds raise WARNING ones. */

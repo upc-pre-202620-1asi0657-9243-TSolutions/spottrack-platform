@@ -1,21 +1,5 @@
 package com.spottrack.platform.shared.infrastructure.seeder;
 
-import com.spottrack.platform.analytics.application.commandservices
-        .ActivityReportCommandService;
-import com.spottrack.platform.analytics.application.commandservices.MaintenanceQuoteCommandService;
-import com.spottrack.platform.analytics.application.commandservices.ROIProjectionCommandService;
-import com.spottrack.platform.analytics.application.queryservices.MaintenanceQuoteQueryService;
-import com.spottrack.platform.analytics.application.queryservices.ROIProjectionQueryService;
-import com.spottrack.platform.analytics.domain.model.commands.RequestADetailedMaintenanceQuoteCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestActivityAnalysisCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestDowntimeCostCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestEarningsCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestPreventiveCostCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestRoiCommand;
-import com.spottrack.platform.analytics.domain.model.commands.RequestSparePartsCommand;
-import com.spottrack.platform.analytics.domain.model.queries.GetAllMaintenanceQuotesQuery;
-import com.spottrack.platform.analytics.domain.model.queries.GetAllROIProjectionsQuery;
-import com.spottrack.platform.analytics.domain.repositories.ActivityReportRepository;
 import com.spottrack.platform.gym.application.commandServices.EquipmentCommandService;
 import com.spottrack.platform.gym.application.commandServices.GymCommandService;
 import com.spottrack.platform.gym.domain.model.commands.AddBranchCommand;
@@ -135,12 +119,6 @@ public class DevDataSeeder {
     private final EquipmentPersistenceRepository equipmentPersistenceRepository;
     private final MembershipCommandService membershipCommandService;
     private final MembershipRepository membershipRepository;
-    private final ActivityReportRepository activityReportRepository;
-    private final ActivityReportCommandService activityReportCommandService;
-    private final MaintenanceQuoteCommandService maintenanceQuoteCommandService;
-    private final MaintenanceQuoteQueryService maintenanceQuoteQueryService;
-    private final ROIProjectionCommandService roiProjectionCommandService;
-    private final ROIProjectionQueryService roiProjectionQueryService;
     private final MaintenanceCommandService maintenanceCommandService;
     private final TechnicalTicketJpaRepository technicalTicketJpaRepository;
     private final TechnicianQueryService technicianQueryService;
@@ -171,12 +149,6 @@ public class DevDataSeeder {
             EquipmentPersistenceRepository equipmentPersistenceRepository,
             MembershipCommandService membershipCommandService,
             MembershipRepository membershipRepository,
-            ActivityReportRepository activityReportRepository,
-            ActivityReportCommandService activityReportCommandService,
-            MaintenanceQuoteCommandService maintenanceQuoteCommandService,
-            MaintenanceQuoteQueryService maintenanceQuoteQueryService,
-            ROIProjectionCommandService roiProjectionCommandService,
-            ROIProjectionQueryService roiProjectionQueryService,
             MaintenanceCommandService maintenanceCommandService,
             TechnicalTicketJpaRepository technicalTicketJpaRepository,
             TechnicianQueryService technicianQueryService,
@@ -205,12 +177,6 @@ public class DevDataSeeder {
         this.equipmentPersistenceRepository = equipmentPersistenceRepository;
         this.membershipCommandService = membershipCommandService;
         this.membershipRepository = membershipRepository;
-        this.activityReportRepository = activityReportRepository;
-        this.activityReportCommandService = activityReportCommandService;
-        this.maintenanceQuoteCommandService = maintenanceQuoteCommandService;
-        this.maintenanceQuoteQueryService = maintenanceQuoteQueryService;
-        this.roiProjectionCommandService = roiProjectionCommandService;
-        this.roiProjectionQueryService = roiProjectionQueryService;
         this.maintenanceCommandService = maintenanceCommandService;
         this.technicalTicketJpaRepository = technicalTicketJpaRepository;
         this.technicianQueryService = technicianQueryService;
@@ -243,10 +209,7 @@ public class DevDataSeeder {
         seedWhitelist(gymSeed.gymId());
         var firstClientId = seedClientUser(gymSeed.gymId());
         var secondClientId = seedSecondClient(gymSeed.gymId());
-        seedActivityReport(gymSeed.equipmentId());
-        seedMaintenanceQuote(gymSeed.equipmentId());
         seedMotionSensor(gymSeed.equipmentId());
-        seedRoiProjection();
         var technicianId = seedTechnician();
         seedTechnicianAccount(adminUserId);
         seedMaintenanceLog(gymSeed.equipmentId(), technicianId);
@@ -276,9 +239,6 @@ public class DevDataSeeder {
 
         var bikeId = seedNamedEquipment("Bicicleta Seed", zoneId);
         var benchId = seedNamedEquipment("Press Banca Seed", zoneId);
-
-        seedActivityReport(bikeId, 220, 25, "Uso intensivo durante el mes", 12.0);
-        seedActivityReport(benchId, 90, 8, "Uso ligero durante el mes", -3.0);
 
         var secondTechnicianId = seedSecondTechnician();
 
@@ -711,45 +671,6 @@ public class DevDataSeeder {
         }
     }
 
-    private void seedActivityReport(String equipmentId) {
-        seedActivityReport(equipmentId, 45, 10, "Cinta atascada", 8.0);
-    }
-
-    private void seedActivityReport(String equipmentId, int minutesActive, int minutesInactive, String downtimeReason, double percentageChange) {
-        if (equipmentId == null) {
-            log.warn("[DevDataSeeder] Equipment ID not available, skipping activity report seeding.");
-            return;
-        }
-        if (activityReportRepository.findByEquipmentId(equipmentId).isPresent()) {
-            log.info("[DevDataSeeder] Activity report already exists for equipment {}, skipping.", equipmentId);
-            return;
-        }
-        activityReportCommandService.handle(new RequestActivityAnalysisCommand(
-                equipmentId, minutesActive, minutesInactive, downtimeReason, percentageChange));
-        log.info("[DevDataSeeder] Activity report seeded for equipment {}.", equipmentId);
-    }
-
-    private void seedMaintenanceQuote(String equipmentId) {
-        if (equipmentId == null) {
-            log.warn("[DevDataSeeder] Equipment ID not available, skipping maintenance quote seeding.");
-            return;
-        }
-        if (!maintenanceQuoteQueryService.handle(new GetAllMaintenanceQuotesQuery()).isEmpty()) {
-            log.info("[DevDataSeeder] Maintenance quote already seeded, skipping.");
-            return;
-        }
-        var quoteResult = maintenanceQuoteCommandService.handle(new RequestADetailedMaintenanceQuoteCommand(
-                equipmentId, 120.0, "USD", "CORRECTIVE", "n/a", 1, 0.0));
-        if (quoteResult.isEmpty()) {
-            log.warn("[DevDataSeeder] Failed to seed maintenance quote.");
-            return;
-        }
-        var quoteId = quoteResult.get().getId();
-        maintenanceQuoteCommandService.handle(quoteId, new RequestSparePartsCommand("Belt", 3, 25.0));
-        maintenanceQuoteCommandService.handle(quoteId, new RequestPreventiveCostCommand(40.0, "USD"));
-        log.info("[DevDataSeeder] Maintenance quote seeded, id={}.", quoteId);
-    }
-
     private void seedMotionSensor(String equipmentId) {
         if (equipmentId == null) {
             log.warn("[DevDataSeeder] Equipment ID not available, skipping motion sensor seeding.");
@@ -766,22 +687,6 @@ public class DevDataSeeder {
             return;
         }
         log.info("[DevDataSeeder] Motion sensor seeded for equipment {}.", equipmentId);
-    }
-
-    private void seedRoiProjection() {
-        if (!roiProjectionQueryService.handle(new GetAllROIProjectionsQuery()).isEmpty()) {
-            log.info("[DevDataSeeder] ROI projection already seeded, skipping.");
-            return;
-        }
-        var roiResult = roiProjectionCommandService.handle(new RequestRoiCommand(12.5));
-        if (roiResult.isEmpty()) {
-            log.warn("[DevDataSeeder] Failed to seed ROI projection.");
-            return;
-        }
-        var roiId = roiResult.get().getId();
-        roiProjectionCommandService.handle(roiId, new RequestDowntimeCostCommand(20, "sensor jam"));
-        roiProjectionCommandService.handle(roiId, new RequestEarningsCommand(600.0));
-        log.info("[DevDataSeeder] ROI projection seeded, id={}.", roiId);
     }
 
     private void seedMaintenanceLog(String equipmentId, String technicianId) {
