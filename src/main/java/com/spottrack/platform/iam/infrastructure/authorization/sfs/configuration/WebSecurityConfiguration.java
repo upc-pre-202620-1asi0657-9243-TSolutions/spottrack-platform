@@ -57,6 +57,8 @@ public class WebSecurityConfiguration {
                                 "/api/v1/authentication/forgot-password",
                                 "/api/v1/authentication/forgot-password/verify",
                                 "/api/v1/webhooks/**",
+                                // Authenticated by the X-Simulator-Token header in SimulationController, not by a JWT.
+                                "/api/v1/monitoring/simulation/devices",
                                 "/api/v1/register-business",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",

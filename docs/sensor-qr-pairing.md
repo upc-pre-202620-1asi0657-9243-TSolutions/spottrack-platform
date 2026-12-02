@@ -213,7 +213,7 @@ Tras un pairing correcto, el dispositivo debe guardar las credenciales en almace
 ## 8. Riesgos conocidos
 
 1. **Resuelto: `permitAll` en `/api/v1/monitoring/motion-sensors/**`.** El patrón ya no es público: registrar un sensor exige `ADMIN` dueño del gimnasio del equipo, y el endpoint REST `capture-motion` se eliminó (el movimiento solo llega por MQTT).
-2. **Resuelto: `GET /api/v1/monitoring/motion-sensors/devices`** publicaba los `device_id` sin autenticación. Se eliminó.
+2. **Resuelto: `GET /api/v1/monitoring/motion-sensors/devices`** publicaba los `device_id` sin autenticación. Se eliminó; el simulador IoT lee ahora `GET /api/v1/monitoring/simulation/devices` con el header `X-Simulator-Token`, que solo lista los gimnasios con tráfico simulado activado y deja fuera a los sensores con un pairing QR vigente.
 3. **Una credencial `USED` no caduca.** Un QR filtrado tras el primer escaneo sigue siendo un secreto válido hasta que un administrador regenere el pairing. El TTL solo limita la ventana *antes* del primer uso.
 4. **Cualquier ADMIN puede emitir el pairing de cualquier sensor.** No se comprueba que el equipo pertenezca a su gimnasio, de modo que un administrador puede rotar la credencial de un sensor ajeno y dejarlo sin conexión, o cambiarle el `payloadProfile`. **Sigue abierto**: la verificación de propiedad va en otro ticket.
 5. **El QR es un secreto en pantalla.** Puede quedar en capturas o fotos. Hay que mostrarlo solo a quien vaya a escanearlo, y regenerarlo si se sospecha de filtración.

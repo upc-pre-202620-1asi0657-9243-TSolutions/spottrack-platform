@@ -41,6 +41,13 @@ public class InMemorySensorPairingRepository implements SensorPairingRepository 
                 .toList();
     }
 
+    @Override
+    public List<SensorPairing> findAllActive() {
+        return stored.stream()
+                .filter(p -> p.getStatus() == SensorPairingStatus.PENDING || p.getStatus() == SensorPairingStatus.USED)
+                .toList();
+    }
+
     public List<SensorPairing> all() {
         return List.copyOf(stored);
     }

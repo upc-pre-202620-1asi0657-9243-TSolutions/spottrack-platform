@@ -50,6 +50,13 @@ public class SensorPairingRepositoryImpl implements SensorPairingRepository {
                 .toList();
     }
 
+    @Override
+    public List<SensorPairing> findAllActive() {
+        return sensorPairingPersistenceRepository.findByStatusIn(Set.of(SensorPairingStatus.PENDING, SensorPairingStatus.USED)).stream()
+                .map(SensorPairingPersistenceAssembler::toDomainFromPersistence)
+                .toList();
+    }
+
     private List<SensorPairing> findByStatuses(MotionSensorId motionSensorId, Set<SensorPairingStatus> statuses) {
         return sensorPairingPersistenceRepository.findByMotionSensorIdAndStatusIn(motionSensorId, statuses).stream()
                 .map(SensorPairingPersistenceAssembler::toDomainFromPersistence)
