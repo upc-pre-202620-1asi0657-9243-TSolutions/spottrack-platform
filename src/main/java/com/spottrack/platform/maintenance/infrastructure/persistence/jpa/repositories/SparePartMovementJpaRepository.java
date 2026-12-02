@@ -4,6 +4,7 @@ import com.spottrack.platform.maintenance.domain.model.valueobjects.SparePartMov
 import com.spottrack.platform.maintenance.infrastructure.persistence.jpa.entities.SparePartMovementPersistenceEntity;
 import org.springframework.data.jpa.repository.JpaRepository;
 
+import java.util.Collection;
 import java.util.List;
 
 public interface SparePartMovementJpaRepository extends JpaRepository<SparePartMovementPersistenceEntity, Long> {
@@ -12,4 +13,6 @@ public interface SparePartMovementJpaRepository extends JpaRepository<SparePartM
 
     List<SparePartMovementPersistenceEntity> findByTicketIdAndTypeOrderByOccurredAtDescIdDesc(String ticketId,
                                                                                               SparePartMovementType type);
+
+    List<SparePartMovementPersistenceEntity> findByTicketIdInAndType(Collection<String> ticketIds, SparePartMovementType type);
 }
