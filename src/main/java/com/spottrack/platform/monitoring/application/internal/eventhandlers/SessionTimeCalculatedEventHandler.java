@@ -39,9 +39,9 @@ public class SessionTimeCalculatedEventHandler {
         eventPublisher.publishEvent(new SessionTimeCalculatedAnalyticsIntegrationEvent(
                 event.sessionTrackerId().uuid(),
                 event.equipmentId().uuid(),
-                event.trueActivity(),
+                event.trueActivitySeconds(),
                 event.firstActivityAt(),
-                event.lastActivityAt()
+                event.activityEndedAt()
         ));
         sessionTrackerCommandService.handle(new DeleteSessionTrackerCommand(event.sessionTrackerId()));
     }

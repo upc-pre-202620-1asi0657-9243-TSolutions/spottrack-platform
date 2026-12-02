@@ -21,15 +21,19 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Component;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 
 /**
  * Ingests what the IoT devices publish on any broker of the cluster:
  * <ul>
- *   <li>{@code sensors/{deviceId}/signal}: motion detected, feeds the session tracker.</li>
+ *   <li>{@code sensors/{deviceId}/signal}: motion detected, feeds the session tracker. Its
+ *   {@code durationMs} keeps the machine in use for that long. A heartbeat-type signal
+ *   ({@code HEARTBEAT}, compact {@code hb}) published here only counts as a sign of life.</li>
  *   <li>{@code sensors/{deviceId}/heartbeat}: periodic sign of life, keeps the sensor online.</li>
  * </ul>
- * A motion signal also counts as a sign of life.
+ * Any signal also counts as a sign of life. The topic names the device (the broker ACL ties
+ * each account to its own topics); a payload naming another device is rejected.
  * <p>
  * A motion signal is acknowledged to the broker only once it has been persisted (DDR-09):
  * if any database call made while handling it failed because the database is unavailable
@@ -108,7 +112,18 @@ public class SensorSignalListener {
                 return;
             }
 
-            var command = new MotionSensorCaptureCommand(sensor.get().getEquipmentId(), true);
+            var signal = translation.getOrElse(null);
+            if (signal.deviceId() != null && !signal.deviceId().isBlank() && !signal.deviceId().equals(deviceId)) {
+                rejectedSignals.record(deviceId, payloadProfile, ApplicationError.validationError(
+                        "sensorPayload", "Payload deviceId '" + signal.deviceId() + "' does not match the topic device"));
+                return;
+            }
+            if (isHeartbeat(signal.signalType())) {
+                return;
+            }
+
+            var command = new MotionSensorCaptureCommand(sensor.get().getEquipmentId(), true,
+                    Duration.ofMillis(Math.max(0, signal.durationMs())));
             var result = sessionTrackerCommandService.handle(command);
 
             if (result instanceof Result.Failure<?, ?> failure) {
@@ -140,6 +155,10 @@ public class SensorSignalListener {
         if (pairing instanceof Result.Success<?, ?>) {
             log.info("Sensor pairing used by its first heartbeat, device_id={}", deviceId);
         }
+    }
+
+    private static boolean isHeartbeat(String signalType) {
+        return "HEARTBEAT".equalsIgnoreCase(signalType) || "hb".equalsIgnoreCase(signalType);
     }
 
     /** {@code sensors/{deviceId}/<kind>} → {@code deviceId} */

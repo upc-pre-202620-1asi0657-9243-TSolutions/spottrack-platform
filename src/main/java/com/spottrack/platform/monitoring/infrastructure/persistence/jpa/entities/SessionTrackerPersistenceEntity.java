@@ -44,5 +44,7 @@ public class SessionTrackerPersistenceEntity extends AuditableAbstractPersistenc
     LocalDateTime firstActivityAt;
     @Column
     LocalDateTime lastActivityAt;
+    @Column
+    LocalDateTime activeUntil;
 
 }

@@ -22,7 +22,7 @@ public class ActivityReportOnSessionTimeCalculatedEventHandler {
 
     @EventListener
     public void on(SessionTimeCalculatedAnalyticsIntegrationEvent event) {
-        var minutesActive = (int) Math.round(event.trueActivity().toSecondOfDay() / 60.0);
+        var minutesActive = (int) Math.round(event.trueActivitySeconds() / 60.0);
         activityReportCommandService.handle(new RequestTotalUsageTimeCommand(event.equipmentId(), minutesActive));
     }
 }

@@ -91,7 +91,7 @@ class MotionSensorControllerTest {
     @Test
     void captureMotionOfAWalkUpSessionReturnsTheEquipmentNameWithoutClient() {
         var tracker = new SessionTracker(1L, "tracker-1", "eq-1", null, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT,
-                true, false, null, null, NOW);
+                true, false, null, null, null, NOW);
         when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class))).thenReturn(Result.success(tracker));
 
         var response = controller.captureMotion(new CaptureMotionSensorReadingResource("eq-1", true));

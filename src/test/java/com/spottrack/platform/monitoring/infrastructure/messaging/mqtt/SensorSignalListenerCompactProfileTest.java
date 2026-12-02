@@ -22,6 +22,7 @@ import org.mockito.ArgumentCaptor;
 import tools.jackson.databind.json.JsonMapper;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -75,7 +76,8 @@ class SensorSignalListenerCompactProfileTest {
     void compactPayloadFromACompactEmulatorSensorReachesTheDomainCommand() throws Exception {
         send(COMPACT_PAYLOAD);
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(
+                new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true, Duration.ofMillis(800)));
         assertEquals(0, rejectedSignals.stats().total());
     }
 
@@ -97,17 +99,19 @@ class SensorSignalListenerCompactProfileTest {
     }
 
     @Test
-    void heartbeatPayloadOnTheSignalTopicStillCountsAsMotionBecauseTheListenerIgnoresTheSignalType() throws Exception {
+    void heartbeatPayloadOnTheSignalTopicDoesNotCountAsMotion() throws Exception {
         send("{\"dev\":\"dev-1\",\"sig\":\"hb\"}");
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService, never()).handle(any(MotionSensorCaptureCommand.class));
+        assertEquals(0, rejectedSignals.stats().total());
     }
 
     @Test
-    void payloadDevDifferentFromTheTopicDeviceIsAttributedToTheTopicSensor() throws Exception {
+    void payloadDevDifferentFromTheTopicDeviceIsRejectedUnderThatProfile() throws Exception {
         send("{\"dev\":\"someone-else\",\"sig\":\"mv\"}");
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService, never()).handle(any(MotionSensorCaptureCommand.class));
+        assertEquals(1L, rejectedSignals.stats().byProfile().get("compact-emulator"));
     }
 
     private void send(String payload) throws Exception {

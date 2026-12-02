@@ -107,7 +107,7 @@ class SensorSignalListenerTest {
 
         send(VALID_PAYLOAD);
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 800));
     }
 
     @Test
@@ -117,7 +117,7 @@ class SensorSignalListenerTest {
         send(VALID_PAYLOAD);
 
         verify(altTranslator, never()).translate(any());
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 800));
     }
 
     @Test
@@ -127,7 +127,7 @@ class SensorSignalListenerTest {
         send(ALT_PAYLOAD);
 
         verify(altTranslator).translate(ALT_PAYLOAD);
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 800));
         assertEquals(0, rejectedSignals.stats().total());
     }
 
@@ -188,7 +188,7 @@ class SensorSignalListenerTest {
 
         send("{\"deviceId\":\"dev-1\",\"signalType\":\"MOTION\",\"durationMs\":950}");
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 950));
         assertEquals(0, rejectedSignals.stats().total());
     }
 
@@ -198,7 +198,7 @@ class SensorSignalListenerTest {
 
         send("{\"deviceId\":\"dev-1\",\"signalType\":\"MOTION\",\"durationMs\":950,\"battery\":98,\"unknownAttr\":\"val\"}");
 
-        verify(sessionTrackerCommandService).handle(new MotionSensorCaptureCommand(new EquipmentId("eq-7"), true));
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 950));
         assertEquals(0, rejectedSignals.stats().total());
     }
 
@@ -315,6 +315,50 @@ class SensorSignalListenerTest {
                 .thenThrow(new CannotCreateTransactionException("Connection is not available"));
 
         assertDoesNotThrow(() -> heartbeatHandler.messageArrived("sensors/dev-1/heartbeat", new MqttMessage(new byte[0])));
+    }
+
+    @Test
+    void simulatorActivatedSignalCarriesItsDurationAsTheActivityWindow() throws Exception {
+        givenRegisteredSensor("eq-7");
+
+        send("{\"deviceId\":\"dev-1\",\"signalType\":\"ACTIVATED\",\"durationMs\":600000}");
+
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 600_000));
+    }
+
+    @Test
+    void heartbeatTypeSignalOnTheSignalTopicIsOnlyASignOfLife() throws Exception {
+        givenRegisteredSensor("eq-7");
+
+        send("{\"deviceId\":\"dev-1\",\"signalType\":\"HEARTBEAT\"}");
+
+        verify(motionSensorCommandService).handle(any(RecordMotionSensorHeartbeatCommand.class));
+        verify(sessionTrackerCommandService, never()).handle(any(MotionSensorCaptureCommand.class));
+        assertEquals(0, rejectedSignals.stats().total());
+    }
+
+    @Test
+    void payloadNamingAnotherDeviceIsRejected() throws Exception {
+        givenRegisteredSensor("eq-7");
+
+        send("{\"deviceId\":\"dev-2\",\"signalType\":\"MOTION\",\"durationMs\":800}");
+
+        verify(sessionTrackerCommandService, never()).handle(any(MotionSensorCaptureCommand.class));
+        assertEquals(1L, rejectedSignals.stats().byProfile().get("default"));
+        assertEquals("dev-1", rejectedSignals.stats().lastRejected().deviceId());
+    }
+
+    @Test
+    void payloadWithoutDeviceIdIsAttributedToTheTopicDevice() throws Exception {
+        givenRegisteredSensor("eq-7");
+
+        send("{\"signalType\":\"MOTION\"}");
+
+        verify(sessionTrackerCommandService).handle(motion("eq-7", 0));
+    }
+
+    private static MotionSensorCaptureCommand motion(String equipmentId, long durationMs) {
+        return new MotionSensorCaptureCommand(new EquipmentId(equipmentId), true, Duration.ofMillis(durationMs));
     }
 
     private void givenRegisteredSensor(String equipmentId) {
