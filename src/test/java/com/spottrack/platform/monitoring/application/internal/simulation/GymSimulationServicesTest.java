@@ -125,16 +125,26 @@ class GymSimulationServicesTest {
     }
 
     @Test
-    void enablingIsAllOrNothing() {
-        doThrow(new BrokerProvisioningException("broker 2 unreachable")).when(provisioner).provision(S2, SETTINGS.devicePassword(S2));
+    void enablingSucceedsWhenSomeAccountsCouldNotBeProvisionedYetAndRollsNothingBack() {
+        doThrow(new BrokerProvisioningException("no broker reachable")).when(provisioner).provision(S2, SETTINGS.devicePassword(S2));
+
+        var result = commandService.handle(new UpdateGymSimulationCommand("gym-1", true));
+
+        assertTrue(result.isSuccess());
+        assertTrue(settingsByGym.get("gym-1").isEnabled());
+        verify(provisioner).provision(S1, SETTINGS.devicePassword(S1));
+        verify(provisioner, never()).revoke(anyString());
+    }
+
+    @Test
+    void enablingFailsOnlyWhenNoAccountCouldBeProvisioned() {
+        doThrow(new BrokerProvisioningException("no broker reachable")).when(provisioner).provision(anyString(), anyString());
 
         var result = commandService.handle(new UpdateGymSimulationCommand("gym-1", true));
 
         assertTrue(result.isFailure());
-        verify(provisioner).provision(S1, SETTINGS.devicePassword(S1));
-        verify(provisioner).revoke(S1);
-        verify(provisioner, never()).revoke(S2);
         assertTrue(settingsByGym.get("gym-1") == null || !settingsByGym.get("gym-1").isEnabled());
+        verify(provisioner, never()).revoke(anyString());
     }
 
     @Test
@@ -211,6 +221,54 @@ class GymSimulationServicesTest {
 
         assertEquals(Boolean.FALSE, result.getOrElse(null));
         verify(provisioner, never()).provision(anyString(), anyString());
+    }
+
+    // --- reconciliation ---
+
+    @Test
+    void reconciliationEnsuresTheAccountsOfTheEnabledGymsOnly() {
+        settingsByGym.put("gym-1", new GymSimulationSetting(1L, "gym-1", true));
+        settingsByGym.put("gym-2", new GymSimulationSetting(2L, "gym-2", false));
+
+        var checked = reconciler(SETTINGS).reconcile();
+
+        assertEquals(2, checked);
+        verify(provisioner).ensureProvisioned(Map.of(S1, SETTINGS.devicePassword(S1), S2, SETTINGS.devicePassword(S2)));
+    }
+
+    @Test
+    void reconciliationOfABrokerRecreatesTheEnabledAccountsOnThatBroker() {
+        settingsByGym.put("gym-2", new GymSimulationSetting(2L, "gym-2", true));
+
+        reconciler(SETTINGS).reconcileBroker("ssl://10.0.0.2:8883");
+
+        verify(provisioner).reprovisionOn("ssl://10.0.0.2:8883", Map.of(S_OTHER_GYM, SETTINGS.devicePassword(S_OTHER_GYM)));
+        verify(provisioner, never()).ensureProvisioned(any());
+    }
+
+    @Test
+    void reconciliationSkipsSensorsWithALiveQrPairing() {
+        settingsByGym.put("gym-1", new GymSimulationSetting(1L, "gym-1", true));
+        pairings.save(SensorPairing.issue(new MotionSensorId(S2), "hash", LocalDateTime.now(), Duration.ofMinutes(15)));
+
+        reconciler(SETTINGS).reconcile();
+
+        verify(provisioner).ensureProvisioned(Map.of(S1, SETTINGS.devicePassword(S1)));
+    }
+
+    @Test
+    void reconciliationDoesNothingWithoutEnabledGymsOrWithoutAToken() {
+        assertEquals(0, reconciler(SETTINGS).reconcile());
+        settingsByGym.put("gym-1", new GymSimulationSetting(1L, "gym-1", true));
+        assertEquals(0, reconciler(new SimulationSettings("")).reconcile());
+        assertEquals(0, reconciler(new SimulationSettings("")).reconcileBroker("ssl://10.0.0.1:8883"));
+
+        verify(provisioner, never()).ensureProvisioned(any());
+        verify(provisioner, never()).reprovisionOn(anyString(), any());
+    }
+
+    private SimulatedBrokerAccountReconciler reconciler(SimulationSettings settings) {
+        return new SimulatedBrokerAccountReconciler(settingRepository(), directory(settings), provisioner, settings);
     }
 
     private static MotionSensor sensor(String id, String equipmentId, String profile) {

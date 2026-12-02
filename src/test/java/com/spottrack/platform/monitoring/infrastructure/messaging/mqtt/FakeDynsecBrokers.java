@@ -58,6 +58,16 @@ class FakeDynsecBrokers implements DynsecBrokerClient {
         return passwordsByBroker.get(brokerUrl).get(username);
     }
 
+    /** The broker lost the account (it was down when it was created, or restarted without its state). */
+    void forget(String brokerUrl, String username) {
+        passwordsByBroker.get(brokerUrl).remove(username);
+        rolesByBroker.get(brokerUrl).remove(username);
+    }
+
+    void dropRole(String brokerUrl, String username) {
+        rolesByBroker.get(brokerUrl).remove(username);
+    }
+
     void seedClient(String brokerUrl, String username, String password) {
         passwordsByBroker.get(brokerUrl).put(username, password);
         rolesByBroker.get(brokerUrl).put(username, "sensor");
@@ -94,6 +104,14 @@ class FakeDynsecBrokers implements DynsecBrokerClient {
                     } else {
                         roles.remove(username);
                         results.add(new DynsecResult(command.name(), null));
+                    }
+                }
+                case "getClient" -> {
+                    if (!passwords.containsKey(username)) {
+                        results.add(new DynsecResult(command.name(), DynsecResult.CLIENT_NOT_FOUND));
+                    } else {
+                        var role = roles.get(username);
+                        results.add(new DynsecResult(command.name(), null, role == null ? List.of() : List.of(role)));
                     }
                 }
                 case "createClient" -> {

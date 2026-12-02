@@ -26,6 +26,10 @@ import java.util.List;
  * Turning simulated traffic on creates the broker account of every simulatable sensor of the gym
  * (password derived from simulation.api-token, see SimulationSettings); turning it off removes them.
  * Broker calls happen outside any database transaction.
+ * <p>
+ * Enabling works while at least one broker is up: each account only has to reach one broker, and
+ * {@code SimulatedBrokerAccountReconciler} fills in the brokers (and the sensors) that were missed.
+ * It only fails when no account could be created at all.
  */
 @Service
 public class GymSimulationCommandServiceImpl implements GymSimulationCommandService {
@@ -106,7 +110,7 @@ public class GymSimulationCommandServiceImpl implements GymSimulationCommandServ
             log.info("Provisioned the simulated broker account of device_id={} in gym {}", deviceId, gymId.get());
             return Result.success(true);
         } catch (BrokerProvisioningException e) {
-            log.warn("Could not provision the simulated broker account of device_id={}: {}",
+            log.warn("Could not provision the simulated broker account of device_id={} (the reconciliation will retry): {}",
                     command.motionSensorId().uuid(), e.getMessage());
             return Result.failure(ApplicationError.unexpected("Broker credential provisioning", e.getMessage()));
         } catch (Exception e) {
@@ -114,18 +118,28 @@ public class GymSimulationCommandServiceImpl implements GymSimulationCommandServ
         }
     }
 
-    /** All or nothing: on the first failure the accounts already created are removed again. */
+    /**
+     * Best effort: a device whose account reached no broker is left to the reconciliation once the
+     * gym is enabled. Fails (and enables nothing) only when no device got its account.
+     */
     private ApplicationError provisionAll(List<String> deviceIds) {
-        var provisioned = new ArrayList<String>();
+        var failed = new ArrayList<String>();
+        String lastError = null;
         for (var deviceId : deviceIds) {
             try {
                 brokerCredentialProvisioner.provision(deviceId, simulationSettings.devicePassword(deviceId));
-                provisioned.add(deviceId);
             } catch (BrokerProvisioningException e) {
                 log.warn("Could not provision the simulated broker account of device_id={}: {}", deviceId, e.getMessage());
-                provisioned.forEach(this::revokeQuietly);
-                return ApplicationError.unexpected("Broker credential provisioning", e.getMessage());
+                failed.add(deviceId);
+                lastError = e.getMessage();
             }
+        }
+        if (!deviceIds.isEmpty() && failed.size() == deviceIds.size()) {
+            return ApplicationError.unexpected("Broker credential provisioning", lastError);
+        }
+        if (!failed.isEmpty()) {
+            log.warn("{} of {} simulated broker accounts not provisioned yet; the reconciliation will retry {}",
+                    failed.size(), deviceIds.size(), failed);
         }
         return null;
     }

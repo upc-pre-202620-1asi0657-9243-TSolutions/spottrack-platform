@@ -56,6 +56,20 @@ class PahoDynsecBrokerClientTest {
     }
 
     @Test
+    void theRolesOfAClientAreReadFromGetClient() {
+        var results = PahoDynsecBrokerClient.parseResponse(ID, """
+                {"responses":[
+                  {"command":"getClient","correlationData":"req-1:0","data":{"client":{"username":"dev-1",
+                    "roles":[{"rolename":"sensor","priority":-1}],"groups":[]}}},
+                  {"command":"getClient","error":"Client not found","correlationData":"req-1:1"}]}""").orElseThrow();
+
+        assertEquals(List.of("sensor"), results.get(0).clientRoles());
+        assertTrue(results.get(0).ok());
+        assertEquals(DynsecResult.CLIENT_NOT_FOUND, results.get(1).error());
+        assertTrue(results.get(1).clientRoles().isEmpty());
+    }
+
+    @Test
     void answersToOtherRequestsAndGarbageAreIgnored() {
         assertTrue(PahoDynsecBrokerClient.parseResponse(ID,
                 "{\"responses\":[{\"command\":\"createClient\",\"correlationData\":\"other:0\"}]}").isEmpty());

@@ -29,8 +29,8 @@ sequenceDiagram
     API->>DB: ¿existe el sensor?
     API->>API: ¿payloadProfile soportado? (si no: 400, no se toca ningún broker)
     API->>API: genera secreto (SecureRandom, 24 bytes) y su hash
-    API->>B: provision(deviceId, secreto) — todo o nada en los 3 brokers
-    alt aprovisionamiento falla en algún broker
+    API->>B: provision(deviceId, secreto) — basta con que lo aplique un broker (los que fallen quedan en el log)
+    alt aprovisionamiento falla en todos los brokers
         B-->>API: error
         API-->>Admin: 500 UNEXPECTED_ERROR (nada queda persistido)
     else aprovisionamiento correcto
@@ -127,7 +127,8 @@ La respuesta, también la de error, lleva `Cache-Control: no-store`. El secreto 
 | `motionSensorId` en blanco | `400 VALIDATION_ERROR` |
 | `payloadProfile` desconocido | `400 VALIDATION_ERROR` (igual que el registro del sensor). No se toca ningún broker, no se persiste nada y el sensor conserva su perfil |
 | `mqtt.public-endpoint` o `mqtt.ca-sha256` sin configurar o mal formados (ver sección 5) | `422 BUSINESS_RULE_VIOLATION`; `details` indica la propiedad (p. ej. `mqtt.public-endpoint is not configured (expected host:port)`). No se toca ningún broker ni se persiste nada |
-| Falla el aprovisionamiento en los brokers | `500 UNEXPECTED_ERROR`; no se persiste nada |
+| Falla el aprovisionamiento en **todos** los brokers | `500 UNEXPECTED_ERROR`; no se persiste nada |
+| Falla el aprovisionamiento solo en algunos brokers | `200`: el pairing se emite igual y los brokers que fallaron quedan en un `WARN` del log (ver riesgo 7) |
 | Falla la base de datos después de aprovisionar | `500 UNEXPECTED_ERROR`; se deshace la transacción (perfil y pairing) y se intenta un `revoke` del dispositivo (ver riesgo 10) |
 
 Orden de las comprobaciones: sensor (`404`), `payloadProfile` (`400`), configuración (`422`), brokers (`500`). Un sensor inexistente responde `404` aunque el perfil sea desconocido o falte configuración.
@@ -139,6 +140,7 @@ Orden de las comprobaciones: sensor (`404`), `payloadProfile` (`400`), configura
 | `pairing.ttl` | `PAIRING_TTL` | `15m` | Validez de un QR **sin escanear** (formato de duración de Spring: `15m`, `PT15M`). Debe ser positiva. |
 | `pairing.provisioner.mode` | `PAIRING_PROVISIONER_MODE` | `noop` | `noop`: no toca los brokers, solo registra el `deviceId`. `dynsec`: crea/borra la cuenta del sensor en **cada** broker con el plugin `dynamic-security` (ver 5.1). Con `dynsec` la aplicación **no arranca** si falta algún dato (ver 5.1). |
 | `pairing.expiry-check-interval-ms` | `PAIRING_EXPIRY_CHECK_INTERVAL_MS` | `60000` | Cada cuánto el proceso programado busca pairing vencidos; la expiración real puede retrasarse hasta ese intervalo. |
+| `simulation.reconcile-interval-ms` | `SIMULATION_RECONCILE_INTERVAL_MS` | `60000` | Cada cuánto se reconcilian las cuentas de los sensores **simulados** en los brokers (ver 5.2). La primera pasada espera `simulation.reconcile-initial-delay-ms` (`30000`). |
 | `mqtt.public-endpoint` | `MQTT_PUBLIC_ENDPOINT` | `localhost:8883` (dev) / vacío (prod) | `host:puerto` TLS del balanceador visto por los dispositivos. Puerto entre 1 y 65535. |
 | `mqtt.ca-sha256` | `MQTT_CA_SHA256` | 64 ceros (dev) / vacío (prod) | SHA-256 de la CA en hexadecimal; se aceptan mayúsculas y los `:` de `openssl`, y se normaliza a minúsculas sin `:`. Debe tener 64 caracteres hexadecimales. |
 
@@ -162,8 +164,14 @@ Con `mode=dynsec` la aplicación falla al iniciar, con un mensaje que lista todo
 ### 5.2 Semántica del aprovisionador
 
 - **Mensaje único por broker.** `deleteClient` + `createClient` + `addClientRole` viajan en un solo mensaje de control (`$CONTROL/dynamic-security/v1`), a los 3 brokers en paralelo. El conjunto es idempotente (un `deleteClient` de un cliente inexistente responde «Client not found» y no aborta los siguientes), por eso se puede reintentar tras un error de transporte.
-- **`provision` es todo-o-nada.** Si falla en algún broker se hace `deleteClient` en **todos** (también en el que falló, que pudo aplicar el cambio antes de agotar el plazo) y se lanza `BrokerProvisioningException`. Como `provision` sustituye una credencial anterior, un reemisión fallida deja al dispositivo **sin credencial** en los brokers (falla cerrado), no con la vieja a medias.
-- **`revoke` es idempotente y de mejor esfuerzo.** Tolera «Client not found», intenta **todos** los brokers aunque alguno falle y lanza la excepción al final si alguno falló (el proceso programado lo reintenta). Es la única desviación del todo-o-nada: no hay forma de «des-revocar».
+- **`provision` basta con un broker.** El sistema debe seguir funcionando con un solo broker vivo (ADD, iteración 2), así que `provision` tiene éxito si **al menos un** broker aplicó la cuenta. A los brokers que **respondieron** con error se les manda un `deleteClient` (pueden tener la cuenta a medias, o la vieja en una reemisión); a los que no se pudo llegar no se les toca. Los que fallaron se registran en un `WARN` (sin el secreto). Solo si **ningún** broker la aplicó se hace `deleteClient` en todos y se lanza `BrokerProvisioningException`: una reemisión que falla en todos deja al dispositivo **sin credencial** (falla cerrado).
+- **`revoke` es idempotente y de mejor esfuerzo.** Tolera «Client not found», intenta **todos** los brokers aunque alguno falle y lanza la excepción al final si alguno falló (el proceso programado lo reintenta).
+- **Reconciliación de los sensores simulados.** Un broker que estaba caído (o que volvió sin su estado) no tiene las cuentas creadas mientras tanto. La contraseña de un sensor simulado se recalcula a partir de `simulation.api-token`, así que el backend las repone solo (`SimulatedBrokerAccountReconciler`), para los gimnasios con tráfico simulado activado:
+  - cada `simulation.reconcile-interval-ms`: un `getClient` por sensor en cada broker y `createClient` + `addClientRole` **solo** de lo que falte. Las cuentas existentes no se recrean, porque `deleteClient` desconecta al dispositivo;
+  - en cuanto el backend se (re)conecta a un broker: se recrean (`deleteClient` + `createClient` + `addClientRole`) todas en **ese** broker, lo que también corrige una contraseña desactualizada.
+  
+  Los sensores con un pairing QR vigente quedan fuera: su secreto solo se guarda como hash, así que no se puede reponer. Si un broker se perdió su cuenta, los dispositivos que el balanceador mande a ese broker serán rechazados hasta que se regenere el pairing.
+- **Reconexión del backend.** Cada broker tiene su propio bucle de reconexión que no termina nunca (backoff de 1 s a 30 s; comprobación cada 5 s cuando está conectado) y renueva las suscripciones `sensors/+/signal` y `sensors/+/heartbeat` en cada conexión. Toda llamada bloqueante de Paho está acotada: Paho no tiene plazo para el CONNACK y `MqttClient` espera indefinidamente por defecto, y eso dejaba al backend sin reconectarse nunca después de reiniciar los tres brokers.
 - **`device_id`**: `[A-Za-z0-9._-]{1,64}`; se rechazan `spottrack-backend` y `spottrack-dynsec-admin`. Los comodines `+`/`#` los acepta `createClient` pero se prohíben aquí por defensa en profundidad.
 - **El secreto no aparece** en logs, `toString` ni mensajes de excepción (hay tests).
 
@@ -218,7 +226,7 @@ Tras un pairing correcto, el dispositivo debe guardar las credenciales en almace
 4. **Cualquier ADMIN puede emitir el pairing de cualquier sensor.** No se comprueba que el equipo pertenezca a su gimnasio, de modo que un administrador puede rotar la credencial de un sensor ajeno y dejarlo sin conexión, o cambiarle el `payloadProfile`. **Sigue abierto**: la verificación de propiedad va en otro ticket.
 5. **El QR es un secreto en pantalla.** Puede quedar en capturas o fotos. Hay que mostrarlo solo a quien vaya a escanearlo, y regenerarlo si se sospecha de filtración.
 6. **Desfase de reloj.** `exp` se calcula con el reloj del servidor; un dispositivo con la hora muy desajustada podría rechazar un QR válido o aceptar uno vencido (el broker lo rechazará de todos modos).
-7. **Brokers independientes sin bridging.** El balanceador reparte a cualquiera de los 3, así que una credencial presente solo en algunos provoca fallos intermitentes. De ahí la semántica todo-o-nada del puerto `BrokerCredentialProvisioner`. El estado del plugin vive en `/var/lib/mosquitto-dynsec` de cada VM: sobrevive a un `reset`/reinicio, pero **se pierde si se recrea la VM** (`taint`, cambio de disco). Esta entrega no reaprovisiona automáticamente a los sensores emparejados tras recrear un broker: hay que regenerar sus pairing (queda una cuenta ausente en ese broker y los dispositivos que caigan en él serán rechazados).
+7. **Brokers independientes sin bridging.** El balanceador reparte a cualquiera de los 3, así que una credencial presente solo en algunos provoca fallos intermitentes en los dispositivos que caigan en el broker que no la tiene. Se acepta a cambio de poder emparejar y activar el tráfico simulado con brokers caídos (`provision` basta con un broker, ver 5.2). Las cuentas de los sensores **simulados** se reponen solas (reconciliación). Las de los sensores **emparejados por QR** no: si un broker estaba caído al emitir el QR, o perdió su estado (el plugin vive en `/var/lib/mosquitto-dynsec` de cada VM: sobrevive a un `reset`/reinicio, pero **se pierde si se recrea la VM**), hay que regenerar el pairing de los sensores afectados. Del mismo modo, un broker caído durante una reemisión puede conservar el secreto anterior hasta que se regenere el pairing con todos los brokers arriba.
 8. **El hash BCrypt no se verifica en el backend.** Quien autentica es el broker; el hash sirve como registro de qué secreto se emitió y para una futura verificación.
 9. **Sin límite de intentos** en el endpoint de emisión.
 10. **Un fallo de base de datos tras aprovisionar deshace también la credencial anterior.** Si `provision` tiene éxito y el guardado falla, se hace un `revoke` del dispositivo para no dejar en los brokers un secreto sin registro; como el `provision` ya había sustituido el secreto anterior, el sensor se queda sin credencial hasta que se emita otro pairing.
