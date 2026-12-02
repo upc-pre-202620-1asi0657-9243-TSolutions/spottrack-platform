@@ -49,7 +49,6 @@ public class WebSecurityConfiguration {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
                         .requestMatchers(HttpMethod.OPTIONS, "/**").permitAll()
-                        // Must stay before the permitAll of motion-sensors/**: first match wins.
                         .requestMatchers("/api/v1/monitoring/motion-sensors/*/pairing/**").hasRole("ADMIN")
                         .requestMatchers(
                                 "/api/v1/authentication/sign-in",
@@ -58,7 +57,6 @@ public class WebSecurityConfiguration {
                                 "/api/v1/authentication/forgot-password",
                                 "/api/v1/authentication/forgot-password/verify",
                                 "/api/v1/webhooks/**",
-                                "/api/v1/monitoring/motion-sensors/**",
                                 "/api/v1/register-business",
                                 "/swagger-ui/**",
                                 "/swagger-ui.html",

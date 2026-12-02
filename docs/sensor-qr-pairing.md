@@ -212,8 +212,8 @@ Tras un pairing correcto, el dispositivo debe guardar las credenciales en almace
 
 ## 8. Riesgos conocidos
 
-1. **`permitAll` en `/api/v1/monitoring/motion-sensors/**`.** `WebSecurityConfiguration` deja ese patrón sin autenticación, por lo que hoy cualquiera puede registrar sensores (`POST`) y listarlos. Los endpoints de pairing quedan excluidos de ese `permitAll` mediante una regla `hasRole('ADMIN')` sobre `/api/v1/monitoring/motion-sensors/*/pairing/**`, colocada antes del `permitAll`, y además llevan `@PreAuthorize`; el resto del patrón sigue abierto. Cerrarlo se deja para otro cambio porque puede romper al simulador IoT.
-2. **`GET /api/v1/monitoring/motion-sensors/devices` publica los `device_id`**, que son los usuarios MQTT. Conocer el usuario es la mitad de la credencial.
+1. **Resuelto: `permitAll` en `/api/v1/monitoring/motion-sensors/**`.** El patrón ya no es público: registrar un sensor exige `ADMIN` dueño del gimnasio del equipo, y el endpoint REST `capture-motion` se eliminó (el movimiento solo llega por MQTT).
+2. **Resuelto: `GET /api/v1/monitoring/motion-sensors/devices`** publicaba los `device_id` sin autenticación. Se eliminó.
 3. **Una credencial `USED` no caduca.** Un QR filtrado tras el primer escaneo sigue siendo un secreto válido hasta que un administrador regenere el pairing. El TTL solo limita la ventana *antes* del primer uso.
 4. **Cualquier ADMIN puede emitir el pairing de cualquier sensor.** No se comprueba que el equipo pertenezca a su gimnasio, de modo que un administrador puede rotar la credencial de un sensor ajeno y dejarlo sin conexión, o cambiarle el `payloadProfile`. **Sigue abierto**: la verificación de propiedad va en otro ticket.
 5. **El QR es un secreto en pantalla.** Puede quedar en capturas o fotos. Hay que mostrarlo solo a quien vaya a escanearlo, y regenerarlo si se sospecha de filtración.

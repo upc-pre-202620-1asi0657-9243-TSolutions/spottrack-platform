@@ -4,18 +4,13 @@ import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
-import com.spottrack.platform.monitoring.application.commandServices.SessionTrackerCommandService;
 import com.spottrack.platform.monitoring.application.queryservices.MotionSensorQueryService;
 import com.spottrack.platform.monitoring.domain.model.aggregates.MotionSensor;
-import com.spottrack.platform.monitoring.domain.model.aggregates.SessionTracker;
-import com.spottrack.platform.monitoring.domain.model.commands.MotionSensorCaptureCommand;
+import com.spottrack.platform.monitoring.domain.model.commands.RegisterMotionSensorCommand;
 import com.spottrack.platform.monitoring.domain.model.queries.GetAllMotionSensorsQuery;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.MotionSensorId;
-import com.spottrack.platform.monitoring.interfaces.rest.resources.CaptureMotionSensorReadingResource;
-import com.spottrack.platform.monitoring.interfaces.rest.resources.SessionTrackerResource;
-import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
-import com.spottrack.platform.reservation.interfaces.acl.ReservationContextFacade;
+import com.spottrack.platform.monitoring.interfaces.rest.resources.RegisterMotionSensorResource;
 import com.spottrack.platform.shared.application.result.Result;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import org.junit.jupiter.api.BeforeEach;
@@ -23,16 +18,15 @@ import org.junit.jupiter.api.Test;
 import org.springframework.security.core.Authentication;
 
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class MotionSensorControllerTest {
@@ -41,23 +35,23 @@ class MotionSensorControllerTest {
     private static final EquipmentSnapshot BIKE =
             new EquipmentSnapshot("eq-1", "Bike", "B-20", EquipmentStatus.OCCUPIED, "zone-1");
 
+    private MotionSensorCommandService commandService;
     private MotionSensorQueryService queryService;
-    private SessionTrackerCommandService sessionTrackerCommandService;
     private GymContextFacade gymContextFacade;
-    private ReservationContextFacade reservationContextFacade;
     private IamContextFacade iamContextFacade;
+    private Authentication authentication;
     private MotionSensorController controller;
 
     @BeforeEach
     void setUp() {
+        commandService = mock(MotionSensorCommandService.class);
         queryService = mock(MotionSensorQueryService.class);
-        sessionTrackerCommandService = mock(SessionTrackerCommandService.class);
         gymContextFacade = mock(GymContextFacade.class);
-        reservationContextFacade = mock(ReservationContextFacade.class);
         iamContextFacade = mock(IamContextFacade.class);
-        controller = new MotionSensorController(mock(MotionSensorCommandService.class), queryService,
-                sessionTrackerCommandService, gymContextFacade, reservationContextFacade,
-                mock(ProfilesContextFacade.class), iamContextFacade);
+        controller = new MotionSensorController(commandService, queryService, gymContextFacade, iamContextFacade);
+        authentication = mock(Authentication.class);
+        when(authentication.getName()).thenReturn("admin@gym.pe");
+        when(iamContextFacade.fetchUserIdByUsername("admin@gym.pe")).thenReturn(Optional.of(7L));
         when(gymContextFacade.findEquipmentSnapshotById("eq-1")).thenReturn(Optional.of(BIKE));
         when(gymContextFacade.findEquipmentSnapshotById("eq-2")).thenReturn(Optional.empty());
     }
@@ -76,9 +70,6 @@ class MotionSensorControllerTest {
 
     @Test
     void getMyMotionSensorsKeepsOnlyTheSensorsOfTheAdminsEquipment() {
-        var authentication = mock(Authentication.class);
-        when(authentication.getName()).thenReturn("admin@gym.pe");
-        when(iamContextFacade.fetchUserIdByUsername("admin@gym.pe")).thenReturn(Optional.of(7L));
         when(gymContextFacade.findEquipmentSnapshotsByAdminUserId(7L)).thenReturn(List.of(BIKE));
         when(queryService.handle(any(GetAllMotionSensorsQuery.class))).thenReturn(List.of(sensor("eq-1"), sensor("eq-2")));
 
@@ -89,18 +80,35 @@ class MotionSensorControllerTest {
     }
 
     @Test
-    void captureMotionOfAWalkUpSessionReturnsTheEquipmentNameWithoutClient() {
-        var tracker = new SessionTracker(1L, "tracker-1", "eq-1", null, LocalTime.MIDNIGHT, LocalTime.MIDNIGHT,
-                true, false, null, null, null, NOW);
-        when(sessionTrackerCommandService.handle(any(MotionSensorCaptureCommand.class))).thenReturn(Result.success(tracker));
+    void adminRegistersASensorOnEquipmentOfTheirOwnGym() {
+        when(gymContextFacade.resolveGymIdForEquipment("eq-1")).thenReturn(Optional.of("gym-1"));
+        when(gymContextFacade.isGymOwnedByAdmin("gym-1", 7L)).thenReturn(true);
+        when(commandService.handle(any(RegisterMotionSensorCommand.class))).thenReturn(Result.success(sensor("eq-1")));
 
-        var response = controller.captureMotion(new CaptureMotionSensorReadingResource("eq-1", true));
+        var response = controller.registerMotionSensor(new RegisterMotionSensorResource("eq-1", null), authentication);
 
-        assertEquals(200, response.getStatusCode().value());
-        var body = assertInstanceOf(SessionTrackerResource.class, response.getBody());
-        assertEquals("Bike", body.equipmentName());
-        assertNull(body.clientId());
-        verifyNoInteractions(reservationContextFacade);
+        assertEquals(201, response.getStatusCode().value());
+    }
+
+    @Test
+    void registeringASensorOnAnotherAdminsGymIsForbidden() {
+        when(gymContextFacade.resolveGymIdForEquipment("eq-1")).thenReturn(Optional.of("gym-2"));
+        when(gymContextFacade.isGymOwnedByAdmin("gym-2", 7L)).thenReturn(false);
+
+        var response = controller.registerMotionSensor(new RegisterMotionSensorResource("eq-1", null), authentication);
+
+        assertEquals(403, response.getStatusCode().value());
+        verify(commandService, never()).handle(any(RegisterMotionSensorCommand.class));
+    }
+
+    @Test
+    void registeringASensorOnUnknownEquipmentIsNotFound() {
+        when(gymContextFacade.resolveGymIdForEquipment("eq-9")).thenReturn(Optional.empty());
+
+        var response = controller.registerMotionSensor(new RegisterMotionSensorResource("eq-9", null), authentication);
+
+        assertEquals(404, response.getStatusCode().value());
+        verify(commandService, never()).handle(any(RegisterMotionSensorCommand.class));
     }
 
     private static MotionSensor sensor(String equipmentId) {

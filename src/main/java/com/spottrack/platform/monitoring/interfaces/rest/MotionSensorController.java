@@ -3,21 +3,14 @@ package com.spottrack.platform.monitoring.interfaces.rest;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
-import com.spottrack.platform.monitoring.application.commandServices.SessionTrackerCommandService;
 import com.spottrack.platform.monitoring.application.queryservices.MotionSensorQueryService;
-import com.spottrack.platform.monitoring.domain.model.aggregates.SessionTracker;
 import com.spottrack.platform.monitoring.domain.model.queries.GetAllMotionSensorsQuery;
-import com.spottrack.platform.monitoring.interfaces.rest.resources.CaptureMotionSensorReadingResource;
-import com.spottrack.platform.monitoring.interfaces.rest.resources.DeviceResource;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.MotionSensorResource;
 import com.spottrack.platform.monitoring.interfaces.rest.resources.RegisterMotionSensorResource;
-import com.spottrack.platform.monitoring.interfaces.rest.resources.SessionTrackerResource;
-import com.spottrack.platform.monitoring.interfaces.rest.transform.CaptureMotionSensorReadingCommandFromResource;
 import com.spottrack.platform.monitoring.interfaces.rest.transform.MotionSensorResourceFromEntity;
 import com.spottrack.platform.monitoring.interfaces.rest.transform.RegisterMotionSensorCommandFromResource;
-import com.spottrack.platform.monitoring.interfaces.rest.transform.SessionTrackerResourceFromEntity;
-import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
-import com.spottrack.platform.reservation.interfaces.acl.ReservationContextFacade;
+import com.spottrack.platform.shared.application.result.ApplicationError;
+import com.spottrack.platform.shared.interfaces.rest.transform.ErrorResponseAssembler;
 import com.spottrack.platform.shared.interfaces.rest.transform.ResponseEntityAssembler;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.media.Content;
@@ -40,50 +33,28 @@ import java.util.List;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * Motion is not captured here: it only arrives from the sensors over MQTT (see SensorSignalListener).
+ */
 @RestController
 @RequestMapping(value = "/api/v1/monitoring/motion-sensors", produces = MediaType.APPLICATION_JSON_VALUE)
 @Tag(name = "MotionSensors", description = "Motion sensor registration endpoints")
 public class MotionSensorController {
     private final MotionSensorCommandService motionSensorCommandService;
     private final MotionSensorQueryService motionSensorQueryService;
-    private final SessionTrackerCommandService sessionTrackerCommandService;
     private final GymContextFacade gymContextFacade;
-    private final ReservationContextFacade reservationContextFacade;
-    private final ProfilesContextFacade profilesContextFacade;
     private final IamContextFacade iamContextFacade;
 
     public MotionSensorController(MotionSensorCommandService motionSensorCommandService, MotionSensorQueryService motionSensorQueryService,
-                                   SessionTrackerCommandService sessionTrackerCommandService, GymContextFacade gymContextFacade,
-                                   ReservationContextFacade reservationContextFacade, ProfilesContextFacade profilesContextFacade,
-                                   IamContextFacade iamContextFacade) {
+                                   GymContextFacade gymContextFacade, IamContextFacade iamContextFacade) {
         this.motionSensorCommandService = motionSensorCommandService;
         this.motionSensorQueryService = motionSensorQueryService;
-        this.sessionTrackerCommandService = sessionTrackerCommandService;
         this.gymContextFacade = gymContextFacade;
-        this.reservationContextFacade = reservationContextFacade;
-        this.profilesContextFacade = profilesContextFacade;
         this.iamContextFacade = iamContextFacade;
     }
 
-    private SessionTrackerResource toEnrichedResource(SessionTracker tracker) {
-        var equipmentName = gymContextFacade.findEquipmentSnapshotById(tracker.getEquipmentId().uuid())
-                .map(equipment -> equipment.equipmentName())
-                .orElse(null);
-
-        Long clientId = null;
-        String clientName = null;
-        if (tracker.getReservationId() != null) {
-            var clientIdOpt = reservationContextFacade.fetchClientIdByReservationId(tracker.getReservationId().uuid());
-            if (clientIdOpt.isPresent()) {
-                clientId = clientIdOpt.get();
-                clientName = profilesContextFacade.fetchClientNameById(clientId);
-            }
-        }
-
-        return SessionTrackerResourceFromEntity.toResourceFromEntity(tracker, equipmentName, clientId, clientName, null);
-    }
-
     @GetMapping
+    @PreAuthorize("hasRole('ADMIN')")
     public List<MotionSensorResource> getAllMotionSensors() {
         return motionSensorQueryService.handle(new GetAllMotionSensorsQuery()).stream()
                 .map(sensor -> MotionSensorResourceFromEntity.toResourceFromEntity(
@@ -96,7 +67,7 @@ public class MotionSensorController {
     @GetMapping("/me")
     @PreAuthorize("hasRole('ADMIN')")
     public List<MotionSensorResource> getMyMotionSensors(Authentication authentication) {
-        var adminUserId = iamContextFacade.fetchUserIdByUsername(authentication.getName()).orElse(0L);
+        var adminUserId = resolveAdminUserId(authentication);
         Set<String> myEquipmentIds = gymContextFacade.findEquipmentSnapshotsByAdminUserId(adminUserId).stream()
                 .map(equipment -> equipment.equipmentId())
                 .collect(Collectors.toSet());
@@ -110,23 +81,32 @@ public class MotionSensorController {
                 .toList();
     }
 
-    @GetMapping("/devices")
-    @Operation(summary = "List device ids for the IoT simulator", description = "Returns the motion sensor ids currently registered, so the IoT simulator knows which devices to simulate.")
-    public List<DeviceResource> getDevices() {
-        return motionSensorQueryService.handle(new GetAllMotionSensorsQuery()).stream()
-                .map(sensor -> new DeviceResource(sensor.getMotionSensorId().uuid()))
-                .toList();
-    }
-
     @PostMapping
-    @Operation(summary = "Register a motion sensor", description = "Registers a new motion sensor watching a specific equipment. The optional payloadProfile selects how its MQTT payloads are translated; when omitted, the default format is used.")
+    @PreAuthorize("hasRole('ADMIN')")
+    @Operation(summary = "Register a motion sensor", description = "Registers a new motion sensor watching a specific equipment of a gym the caller owns. The optional payloadProfile selects how its MQTT payloads are translated; when omitted, the default format is used.")
     @ApiResponses(value = {
             @ApiResponse(responseCode = "201", description = "Motion sensor registered successfully",
                     content = @Content(schema = @Schema(implementation = MotionSensorResource.class))),
             @ApiResponse(responseCode = "400", description = "Invalid input data or unknown payloadProfile"),
+            @ApiResponse(responseCode = "401", description = "Missing or invalid token"),
+            @ApiResponse(responseCode = "403", description = "The caller is not an ADMIN or does not own the equipment's gym"),
+            @ApiResponse(responseCode = "404", description = "Equipment not found or not placed in a gym"),
             @ApiResponse(responseCode = "409", description = "Conflict - a motion sensor is already registered for this equipment")
     })
-    public ResponseEntity<?> registerMotionSensor(@RequestBody RegisterMotionSensorResource resource) {
+    public ResponseEntity<?> registerMotionSensor(@RequestBody RegisterMotionSensorResource resource, Authentication authentication) {
+        if (resource == null || resource.equipmentId() == null || resource.equipmentId().isBlank()) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.validationError("equipmentId", "equipmentId is required"));
+        }
+        var gymId = gymContextFacade.resolveGymIdForEquipment(resource.equipmentId());
+        if (gymId.isEmpty()) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.notFound("Equipment", resource.equipmentId()));
+        }
+        if (!gymContextFacade.isGymOwnedByAdmin(gymId.get(), resolveAdminUserId(authentication))) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.forbidden("MotionSensor", "equipmentId:" + resource.equipmentId()));
+        }
         var command = RegisterMotionSensorCommandFromResource.toCommandFromResource(resource);
         var result = motionSensorCommandService.handle(command);
         return ResponseEntityAssembler.toResponseEntityFromResult(
@@ -139,21 +119,7 @@ public class MotionSensorController {
         );
     }
 
-    @PostMapping("/capture-motion")
-    @Operation(summary = "Capture a motion sensor reading", description = "Records a motion sensor reading against a session tracker, refreshing its activity clock when movement is detected.")
-    @ApiResponses(value = {
-            @ApiResponse(responseCode = "200", description = "Reading captured successfully",
-                    content = @Content(schema = @Schema(implementation = SessionTrackerResource.class))),
-            @ApiResponse(responseCode = "400", description = "Invalid input data"),
-            @ApiResponse(responseCode = "404", description = "Session tracker not found")
-    })
-    public ResponseEntity<?> captureMotion(@RequestBody CaptureMotionSensorReadingResource resource) {
-        var command = CaptureMotionSensorReadingCommandFromResource.toCommandFromResource(resource);
-        var result = sessionTrackerCommandService.handle(command);
-        return ResponseEntityAssembler.toResponseEntityFromResult(
-                result,
-                this::toEnrichedResource,
-                HttpStatus.OK
-        );
+    private Long resolveAdminUserId(Authentication authentication) {
+        return iamContextFacade.fetchUserIdByUsername(authentication.getName()).orElse(0L);
     }
 }
