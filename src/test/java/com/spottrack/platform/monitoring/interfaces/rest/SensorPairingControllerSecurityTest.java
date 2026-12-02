@@ -8,19 +8,15 @@ import com.spottrack.platform.iam.infrastructure.authorization.sfs.pipeline.Unau
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.monitoring.application.commandServices.MotionSensorCommandService;
 import com.spottrack.platform.monitoring.application.commandServices.SensorPairingCommandService;
-import com.spottrack.platform.monitoring.application.commandServices.SessionTrackerCommandService;
 import com.spottrack.platform.monitoring.application.ports.QrCodeRenderer;
 import com.spottrack.platform.monitoring.application.queryservices.MotionSensorQueryService;
 import com.spottrack.platform.monitoring.domain.model.aggregates.MotionSensor;
 import com.spottrack.platform.monitoring.domain.model.commands.IssueSensorPairingCommand;
 import com.spottrack.platform.monitoring.domain.model.commands.RegisterMotionSensorCommand;
-import com.spottrack.platform.monitoring.domain.model.queries.GetAllMotionSensorsQuery;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.EquipmentId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.IssuedSensorPairing;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.MotionSensorId;
 import com.spottrack.platform.monitoring.domain.model.valueobjects.SensorPairingQrPayload;
-import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
-import com.spottrack.platform.reservation.interfaces.acl.ReservationContextFacade;
 import com.spottrack.platform.shared.application.result.ApplicationError;
 import com.spottrack.platform.shared.application.result.Result;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +38,7 @@ import org.springframework.web.context.WebApplicationContext;
 
 import java.time.LocalDateTime;
 import java.util.Base64;
-import java.util.List;
+import java.util.Optional;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -90,10 +86,7 @@ class SensorPairingControllerSecurityTest {
     @MockitoBean private QrCodeRenderer qrCodeRenderer;
     @MockitoBean private MotionSensorCommandService motionSensorCommandService;
     @MockitoBean private MotionSensorQueryService motionSensorQueryService;
-    @MockitoBean private SessionTrackerCommandService sessionTrackerCommandService;
     @MockitoBean private GymContextFacade gymContextFacade;
-    @MockitoBean private ReservationContextFacade reservationContextFacade;
-    @MockitoBean private ProfilesContextFacade profilesContextFacade;
     @MockitoBean private IamContextFacade iamContextFacade;
 
     @BeforeEach
@@ -269,15 +262,38 @@ class SensorPairingControllerSecurityTest {
                 .andExpect(status().isBadRequest());
     }
 
-    // --- the rest of /motion-sensors/** keeps behaving as before ---
+    // --- the rest of /motion-sensors/** is no longer public ---
 
     @Test
-    void registeringASensorStillWorksWithoutToken() throws Exception {
+    void registeringASensorWithoutTokenIsUnauthorized() throws Exception {
+        mockMvc.perform(post("/api/v1/monitoring/motion-sensors")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"equipmentId\":\"eq-1\"}"))
+                .andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(motionSensorCommandService);
+    }
+
+    @Test
+    void registeringASensorAsClientIsForbidden() throws Exception {
+        mockMvc.perform(post("/api/v1/monitoring/motion-sensors").header("Authorization", "Bearer client-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"equipmentId\":\"eq-1\"}"))
+                .andExpect(status().isForbidden());
+
+        verifyNoInteractions(motionSensorCommandService);
+    }
+
+    @Test
+    void adminRegistersASensorOfTheirOwnGym() throws Exception {
         var now = LocalDateTime.now();
         var sensor = new MotionSensor(1L, new MotionSensorId(SENSOR_UUID), new EquipmentId("eq-1"), now, false, now, null, null);
+        when(iamContextFacade.fetchUserIdByUsername("admin")).thenReturn(Optional.of(7L));
+        when(gymContextFacade.resolveGymIdForEquipment("eq-1")).thenReturn(Optional.of("gym-1"));
+        when(gymContextFacade.isGymOwnedByAdmin("gym-1", 7L)).thenReturn(true);
         when(motionSensorCommandService.handle(any(RegisterMotionSensorCommand.class))).thenReturn(Result.success(sensor));
 
-        mockMvc.perform(post("/api/v1/monitoring/motion-sensors")
+        mockMvc.perform(post("/api/v1/monitoring/motion-sensors").header("Authorization", "Bearer admin-token")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"equipmentId\":\"eq-1\"}"))
                 .andExpect(status().isCreated())
@@ -285,26 +301,32 @@ class SensorPairingControllerSecurityTest {
     }
 
     @Test
-    void listingDevicesStillWorksWithoutToken() throws Exception {
-        var now = LocalDateTime.now();
-        var sensor = new MotionSensor(1L, new MotionSensorId(SENSOR_UUID), new EquipmentId("eq-1"), now, false, now, null, null);
-        when(motionSensorQueryService.handle(any(GetAllMotionSensorsQuery.class))).thenReturn(List.of(sensor));
+    void captureMotionEndpointIsGone() throws Exception {
+        mockMvc.perform(post("/api/v1/monitoring/motion-sensors/capture-motion").header("Authorization", "Bearer admin-token")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"equipmentId\":\"eq-1\",\"movementDetectedViaSensor\":true}"))
+                .andExpect(status().is4xxClientError());
 
-        mockMvc.perform(get("/api/v1/monitoring/motion-sensors/devices"))
-                .andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].deviceId").value(SENSOR_UUID));
+        verifyNoInteractions(motionSensorCommandService);
     }
 
     @Test
-    void listingSensorsStillWorksWithoutToken() throws Exception {
-        when(motionSensorQueryService.handle(any(GetAllMotionSensorsQuery.class))).thenReturn(List.of());
+    void listingDevicesIsNoLongerPublic() throws Exception {
+        mockMvc.perform(get("/api/v1/monitoring/motion-sensors/devices")).andExpect(status().isUnauthorized());
 
-        mockMvc.perform(get("/api/v1/monitoring/motion-sensors")).andExpect(status().isOk());
+        verifyNoInteractions(motionSensorQueryService);
+    }
+
+    @Test
+    void listingSensorsWithoutTokenIsUnauthorized() throws Exception {
+        mockMvc.perform(get("/api/v1/monitoring/motion-sensors")).andExpect(status().isUnauthorized());
+
+        verifyNoInteractions(motionSensorQueryService);
     }
 
     @Test
     void otherPostsUnderMotionSensorsAreNotCaughtByThePairingRule() throws Exception {
-        mockMvc.perform(post("/api/v1/monitoring/motion-sensors/" + SENSOR_UUID + "/other"))
+        mockMvc.perform(post("/api/v1/monitoring/motion-sensors/" + SENSOR_UUID + "/other").header("Authorization", "Bearer admin-token"))
                 .andExpect(status().isNotFound());
     }
 }
