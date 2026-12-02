@@ -115,7 +115,7 @@ Pairing QR codes (TA-04, `docs/sensor-qr-pairing.md`) only work against brokers 
 | Variable | Value | Effect |
 |---|---|---|
 | `mqtt_auth_mode` | `dynsec` | Brokers load the dynamic-security plugin; `scripts/broker-startup.sh` seeds roles and accounts. |
-| `pairing_provisioner_mode` | `dynsec` | The backend provisions/revokes the sensor account on **every** broker. Requires `mqtt_auth_mode = "dynsec"` (validated). |
+| `pairing_provisioner_mode` | `dynsec` | The backend provisions/revokes the sensor account on the brokers. Provisioning succeeds when at least one broker applies it (the others are logged as a WARN); simulated sensors are reconciled on every broker later, see [`docs/sensor-qr-pairing.md`](../docs/sensor-qr-pairing.md) 5.2. Requires `mqtt_auth_mode = "dynsec"` (validated). |
 
 What the startup script does in `dynsec` mode (every boot, `scripts/broker-startup.sh`):
 
@@ -202,7 +202,9 @@ Run on a laptop with Docker; it exercises the real startup script and the Java a
 - [ ] Failure: feed an invalid username (`printf 'bad\xffname:pw'`) or a wrong CA: exit `1`, message `the broker is NOT serving traffic`, no `mosquitto` container left.
 - [ ] Java adapter, with the brokers' `8883` published on `127.0.0.1:18881-3`: `provision` creates the account on all three; `mosquitto_pub -V mqttv5` as that device gets PUBACK `0` on its own `signal`/`heartbeat` and `135` on another device's topic, on `other/topic` and on `subscribe '#'`; the backend account receives the messages on every broker.
 - [ ] `revoke` while the device is connected: `disconnected: administrative action`, then CONNACK `135`; a second `revoke` is a no-op.
-- [ ] `provision` with one broker unreachable: `BrokerProvisioningException`, and the account does not exist on the other two. Re-issuing: the old secret gets CONNACK `135` on all three. `revoke` with one broker down: the others are cleaned and the exception is raised at the end.
+- [ ] `provision` with one or two brokers unreachable: succeeds, the account exists on the reachable ones and a WARN names the others. With all three unreachable: `BrokerProvisioningException`. Re-issuing with all up: the old secret gets CONNACK `135` on all three. `revoke` with one broker down: the others are cleaned and the exception is raised at the end.
+- [ ] Simulated traffic with two brokers stopped: turning it on works; start them again and, within `simulation.reconcile-interval-ms` (or right when the backend reconnects to each of them), every simulated account exists on all three.
+- [ ] Stop the three brokers, start them again: without restarting the backend, `GET /api/v1/monitoring/health` (or the log `MQTT broker ... connected, subscribed to [...]`) shows every broker connected within ~30 s, and signals are ingested again.
 - [ ] Static mode regression (`mqtt-auth-mode=static` fixture): a legacy sensor publishes only to its own topics.
 
 ## Moving MySQL off the backend VM
