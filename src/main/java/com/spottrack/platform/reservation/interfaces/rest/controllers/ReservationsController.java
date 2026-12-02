@@ -1,5 +1,7 @@
 package com.spottrack.platform.reservation.interfaces.rest.controllers;
 
+import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
+import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
 import com.spottrack.platform.iam.interfaces.acl.IamContextFacade;
 import com.spottrack.platform.profiles.interfaces.acl.ProfilesContextFacade;
 import com.spottrack.platform.shared.interfaces.rest.guards.GymMembershipAccessGuard;
@@ -37,6 +39,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.time.format.DateTimeParseException;
 import java.util.Optional;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/v1/reservations")
@@ -48,18 +51,21 @@ public class ReservationsController {
     private final IamContextFacade iamContextFacade;
     private final ProfilesContextFacade profilesContextFacade;
     private final GymMembershipAccessGuard gymMembershipAccessGuard;
+    private final GymContextFacade gymContextFacade;
 
     public ReservationsController(
             ReservationCommandService commandService,
             ReservationQueryService reservationQueryService,
             IamContextFacade iamContextFacade,
             ProfilesContextFacade profilesContextFacade,
-            GymMembershipAccessGuard gymMembershipAccessGuard) {
+            GymMembershipAccessGuard gymMembershipAccessGuard,
+            GymContextFacade gymContextFacade) {
         this.commandService = commandService;
         this.reservationQueryService = reservationQueryService;
         this.iamContextFacade = iamContextFacade;
         this.profilesContextFacade = profilesContextFacade;
         this.gymMembershipAccessGuard = gymMembershipAccessGuard;
+        this.gymContextFacade = gymContextFacade;
     }
 
     @PostMapping("/reserve")
@@ -205,13 +211,23 @@ public class ReservationsController {
     @GetMapping("/all")
     @PreAuthorize("hasRole('ADMIN')")
     @Operation(
-            summary = "Get all reservations",
-            description = "Admin-only: returns every reservation, so an admin can look one up without knowing its id.",
+            summary = "Get the reservations of my gyms",
+            description = "Admin-only: returns every reservation made on equipment of the gyms the caller owns, "
+                    + "so an admin can look one up without knowing its id. Reservations of other gyms are never returned.",
             security = @SecurityRequirement(name = "bearerAuth")
     )
-    public ResponseEntity<?> getAllReservations() {
+    public ResponseEntity<?> getAllReservations(Authentication authentication) {
+        var adminUserId = iamContextFacade.fetchUserIdByUsername(authentication.getName()).orElse(0L);
+        if (adminUserId == 0L) {
+            return ErrorResponseAssembler.toErrorResponseFromApplicationError(
+                    ApplicationError.notFound("Admin", authentication.getName()));
+        }
+        var ownEquipment = gymContextFacade.findEquipmentSnapshotsByAdminUserId(adminUserId).stream()
+                .map(EquipmentSnapshot::equipmentId)
+                .collect(Collectors.toSet());
         var list = reservationQueryService.handle(new GetAllReservationsQuery());
         var resources = list.stream()
+                .filter(r -> ownEquipment.contains(r.getEquipmentId().uuid()))
                 .map(ReservationResourceFromEntityAssembler::toResourceFromEntity)
                 .toList();
         return ResponseEntity.ok(resources);
