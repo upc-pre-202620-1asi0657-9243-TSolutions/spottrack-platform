@@ -12,6 +12,7 @@ import com.spottrack.platform.analytics.domain.repositories.UsageSessionReposito
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.monitoring.interfaces.acl.MonitoringContextFacade;
 import com.spottrack.platform.shared.application.time.GymClock;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
@@ -22,13 +23,16 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.stream.Collectors;
 
 /**
- * Turns UsageSession history into occupancy figures.
+ * Turns UsageSession history, plus the use still going on, into occupancy figures.
  * <ul>
  *   <li>Capacity = equipment count × opening minutes that have already elapsed in the window.</li>
  *   <li>Occupancy % = minutes of use inside opening hours ÷ capacity.</li>
@@ -45,18 +49,23 @@ import java.util.Map;
  * <p>Hours of the day and days of the week are those of the gym ({@code spottrack.time-zone}): persisted sessions
  * (wall clocks of the storage zone) are read onto the gym's wall clock before they are bucketed, and the window
  * is turned back into storage time to query them.</p>
+ * <p>Use in progress (open session trackers of the monitoring context) counts as a session that ends now, so the
+ * figures follow the equipment while it is being used instead of waiting for the session to be reported. A tracker
+ * whose session has already been recorded is skipped, so the same use is never counted twice.</p>
  */
 @Service
 public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryService {
 
     private final UsageSessionRepository usageSessionRepository;
     private final GymContextFacade gymContextFacade;
+    private final MonitoringContextFacade monitoringContextFacade;
     private final GymClock gymClock;
     private final int openingHour;
     private final int closingHour;
 
     public UsageAnalyticsQueryServiceImpl(UsageSessionRepository usageSessionRepository,
                                           GymContextFacade gymContextFacade,
+                                          MonitoringContextFacade monitoringContextFacade,
                                           GymClock gymClock,
                                           @Value("${spottrack.analytics.opening-hour:6}") int openingHour,
                                           @Value("${spottrack.analytics.closing-hour:22}") int closingHour) {
@@ -65,6 +74,7 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         }
         this.usageSessionRepository = usageSessionRepository;
         this.gymContextFacade = gymContextFacade;
+        this.monitoringContextFacade = monitoringContextFacade;
         this.gymClock = gymClock;
         this.openingHour = openingHour;
         this.closingHour = closingHour;
@@ -86,8 +96,8 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
         var previousFrom = from.minusDays(windowDays);
 
         // One query covers both the window and the one before it.
-        var sessions = usageSessionRepository
-                .findOverlapping(equipmentIds, gymClock.toStorage(previousFrom), gymClock.toStorage(min(to, now))).stream()
+        var sessions = sessionsOverlapping(equipmentIds, gymClock.toStorage(previousFrom), gymClock.toStorage(min(to, now)))
+                .stream()
                 .map(this::onGymClock)
                 .toList();
         var current = sessions.stream().filter(s -> s.getEndedAt().isAfter(from)).toList();
@@ -110,6 +120,30 @@ public class UsageAnalyticsQueryServiceImpl implements UsageAnalyticsQueryServic
                 dailyUsage(sessions, from, min(to, now), previousFrom, min(from, now)),
                 inactive, previousInactive,
                 hourlyOccupancyByDay(current, equipment.size(), from, min(to, now)));
+    }
+
+    /**
+     * Finished sessions plus the use still in progress that overlap [from, to) (storage time). Use in progress is
+     * only counted while its tracker has not been reported as a finished session yet.
+     */
+    private List<UsageSession> sessionsOverlapping(Collection<String> equipmentIds, LocalDateTime from, LocalDateTime to) {
+        var finished = usageSessionRepository.findOverlapping(equipmentIds, from, to);
+        if (equipmentIds.isEmpty()) return finished;
+        var reported = finished.stream()
+                .map(UsageSession::getSessionTrackerId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        var result = new ArrayList<>(finished);
+        for (var open : monitoringContextFacade.findOpenUsage(equipmentIds)) {
+            if (open.sessionTrackerId() != null && reported.contains(open.sessionTrackerId())) continue;
+            var start = open.startedAt();
+            var end = open.endedAt();
+            if (start == null || end == null || end.isBefore(start)) continue;
+            if (Duration.between(start, end).compareTo(UsageSession.MAX_DURATION) > 0) continue;
+            if (!start.isBefore(to) || !end.isAfter(from)) continue;
+            result.add(new UsageSession(null, null, open.sessionTrackerId(), open.equipmentId(), start, end));
+        }
+        return result;
     }
 
     private List<DailyUsage> dailyUsage(List<UsageSession> sessions, LocalDateTime from, LocalDateTime to,

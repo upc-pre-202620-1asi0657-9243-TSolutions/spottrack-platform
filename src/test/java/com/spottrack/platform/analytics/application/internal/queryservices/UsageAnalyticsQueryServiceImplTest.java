@@ -10,6 +10,8 @@ import com.spottrack.platform.analytics.domain.repositories.UsageSessionReposito
 import com.spottrack.platform.shared.domain.model.valueobjects.EquipmentStatus;
 import com.spottrack.platform.gym.interfaces.acl.EquipmentSnapshot;
 import com.spottrack.platform.gym.interfaces.acl.GymContextFacade;
+import com.spottrack.platform.monitoring.interfaces.acl.MonitoringContextFacade;
+import com.spottrack.platform.monitoring.interfaces.acl.OpenUsageSnapshot;
 import com.spottrack.platform.shared.application.time.GymClock;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -28,6 +30,7 @@ import java.util.List;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -36,7 +39,9 @@ class UsageAnalyticsQueryServiceImplTest {
     private static final LocalDate DAY = LocalDate.of(2026, 1, 5);
 
     private final List<UsageSession> sessions = new ArrayList<>();
+    private final List<OpenUsageSnapshot> openUsage = new ArrayList<>();
     private final GymContextFacade gymContextFacade = mock(GymContextFacade.class);
+    private final MonitoringContextFacade monitoringContextFacade = mock(MonitoringContextFacade.class);
     private UsageAnalyticsQueryServiceImpl service;
 
     @BeforeEach
@@ -47,12 +52,16 @@ class UsageAnalyticsQueryServiceImplTest {
                 equipment("A", EquipmentStatus.AVAILABLE),
                 equipment("B", EquipmentStatus.OCCUPIED),
                 equipment("C", EquipmentStatus.DECOMMISSIONED)));
+        when(monitoringContextFacade.findOpenUsage(any())).thenAnswer(invocation -> {
+            Collection<String> ids = invocation.getArgument(0);
+            return openUsage.stream().filter(o -> ids.contains(o.equipmentId())).toList();
+        });
     }
 
     private UsageAnalyticsQueryServiceImpl serviceWith(UsageSessionRepository repository, ZoneId storageZone) {
         var gymClock = new GymClock(ZoneId.of("America/Lima"), Clock.fixed(Instant.parse("2026-12-01T12:00:00Z"), ZoneOffset.UTC),
                 () -> storageZone);
-        return new UsageAnalyticsQueryServiceImpl(repository, gymContextFacade, gymClock, 6, 22);
+        return new UsageAnalyticsQueryServiceImpl(repository, gymContextFacade, monitoringContextFacade, gymClock, 6, 22);
     }
 
     @Test
@@ -198,6 +207,67 @@ class UsageAnalyticsQueryServiceImplTest {
 
         assertEquals(0.0, heatmap.occupancyRate());
         assertTrue(heatmap.hourlyByDay().stream().allMatch(o -> o.occupancyRate() == 0.0));
+    }
+
+    // The fixed clock reads 2026-12-01T12:00Z: 07:00 of Tuesday 2026-12-01 in Lima.
+    private static final LocalDate TODAY = LocalDate.of(2026, 12, 1);
+
+    @Test
+    void countsUseInProgressInTheHourItIsHappening() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        // Open since 11:20 UTC (06:20 in Lima), reported up to now by the monitoring context.
+        openUsage.add(new OpenUsageSnapshot("t-live", "A", LocalDateTime.of(2026, 12, 1, 11, 20), LocalDateTime.of(2026, 12, 1, 12, 0)));
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, TODAY, TODAY));
+
+        // 40 minutes of 2 machines x 60 minutes of the 06:00 slot
+        assertEquals(new HourlyOccupancy(6, 33.3), heatmap.hourly().get(0));
+        assertEquals(33.3, slot(heatmap.hourlyByDay(), DayOfWeek.TUESDAY, 6).occupancyRate());
+        assertEquals(6, heatmap.peakHour());
+        var a = usageOf(heatmap.equipment(), "A");
+        assertEquals(40.0, a.activeMinutes());
+        assertEquals(1, a.sessionCount());
+        assertEquals(1, heatmap.inactiveEquipmentCount());
+    }
+
+    @Test
+    void useInProgressNeverCountsPastNow() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        // A window announced past the present only counts up to now (07:00 in Lima).
+        openUsage.add(new OpenUsageSnapshot("t-live", "A", LocalDateTime.of(2026, 12, 1, 11, 30), LocalDateTime.of(2026, 12, 1, 12, 20)));
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, TODAY, TODAY));
+
+        assertEquals(30.0, usageOf(heatmap.equipment(), "A").activeMinutes());
+        assertTrue(heatmap.hourlyByDay().stream().noneMatch(o -> o.hour() == 7 && o.occupancyRate() > 0));
+    }
+
+    @Test
+    void useAlreadyRecordedAsASessionIsNotCountedTwice() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        var start = LocalDateTime.of(2026, 12, 1, 11, 20);
+        var end = LocalDateTime.of(2026, 12, 1, 11, 50);
+        sessions.add(new UsageSession("t-1", "A", start, end));
+        openUsage.add(new OpenUsageSnapshot("t-1", "A", start, end));
+        openUsage.add(new OpenUsageSnapshot("t-2", "C", start, end)); // decommissioned: out of scope
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, TODAY, TODAY));
+
+        var a = usageOf(heatmap.equipment(), "A");
+        assertEquals(30.0, a.activeMinutes());
+        assertEquals(1, a.sessionCount());
+        assertEquals(25.0, heatmap.hourly().get(0).occupancyRate());
+    }
+
+    @Test
+    void useInProgressIsLeftOutOfAPastWindow() {
+        var utc = serviceWith(new InMemoryUsageSessionRepository(sessions), ZoneId.of("UTC"));
+        openUsage.add(new OpenUsageSnapshot("t-live", "A", LocalDateTime.of(2026, 12, 1, 11, 20), LocalDateTime.of(2026, 12, 1, 12, 0)));
+
+        var heatmap = utc.handle(new GetUsageHeatmapQuery("gym", null, DAY, DAY));
+
+        assertEquals(0.0, usageOf(heatmap.equipment(), "A").activeMinutes());
+        assertEquals(0.0, heatmap.occupancyRate());
     }
 
     private void session(String equipmentId, LocalDateTime start, LocalDateTime end) {
